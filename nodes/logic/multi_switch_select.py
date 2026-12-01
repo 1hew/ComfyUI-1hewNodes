@@ -4,7 +4,7 @@ from ...utils._index_range import normalize_text, parse_index_expressions
 
 
 class MultiSwitchSelect(io.ComfyNode):
-    SELECT_MAX = 10
+    SELECT_MAX = 50
     # Whole-token shortcuts for "every connected input". Handled here instead
     # of in the shared parser so Image Batch Index keeps its numeric grammar.
     SELECT_ALL_KEYWORDS = frozenset({"a", "all"})
@@ -12,7 +12,7 @@ class MultiSwitchSelect(io.ComfyNode):
     @classmethod
     def define_schema(cls):
         # Every dynamic port must be declared here, even though the front-end
-        # adds input_2..input_10 on demand. ComfyUI's TopologicalSort only
+        # adds input_2..input_50 on demand. ComfyUI's TopologicalSort only
         # skips an upstream branch when the port's schema entry carries
         # "lazy"; undeclared inputs have no schema info and are treated as
         # eager, which schedules every connected branch at once.

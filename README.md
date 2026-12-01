@@ -22,6 +22,7 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 ## 📜 Changelog
 
 **v4.6.1**
+- feat(logic): `Multi Switch Select` raises its dynamic input/output cap from 10 to 50 (back end, front end and docs in sync), so `select` expressions can address up to index 50.
 - feat(text): restore the `Text Path Extract (legacy)` compatibility node — `1hew_TextPathExtract` in old workflows keeps loading, with the pre-rename `text` / `path` / `output_format` / `separator` / `fallback` inputs and `text` / `value` / `count` outputs, so a sealed runtime can serve both the old release and already-migrated workflows; new work should still use `Data Path Extract`.
 - change(mask): `Mask Stroke`'s `include_mask` now defaults to `False` — the node outputs the stroke ring only; enable it when the union of the base mask and the stroke is needed.
 - feat(mask): `Mask Stroke` gains `close_border` (default `False`) — the clipped side is completed from the mask's own inner band, so the added part follows the original rounded contour and joins the stroke as one continuous line; `False` keeps the clipped result.

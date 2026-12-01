@@ -22,6 +22,7 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 ## 📜 更新日志
 
 **v4.6.1**
+- feat(logic)：`Multi Switch Select` 的动态输入/输出上限由 10 提高到 50（前后端与文档同步），`select` 的编号表达式可写到 50。
 - feat(text)：恢复 `Text Path Extract (legacy)` 兼容节点——旧工作流里的 `1hew_TextPathExtract` 继续可加载，接口保持改名前的 `text` / `path` / `output_format` / `separator` / `fallback` 与 `text` / `value` / `count` 三输出，便于封装的运行时同时服务旧发布与已迁移工作流；新工作仍建议使用 `Data Path Extract`。
 - change(mask)：`Mask Stroke` 的 `include_mask` 默认改为 `False`——默认只输出描边环；需要“原遮罩 + 描边”的并集时手动打开。
 - feat(mask)：`Mask Stroke` 新增 `close_border`（默认 `False`）——开启后用遮罩自身的内侧描边带补全被画布裁掉的一侧，补出的部分沿原轮廓圆角走、与已有描边连成一条完整的线；关闭时保持裁切效果。

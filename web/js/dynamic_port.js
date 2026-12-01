@@ -18,7 +18,7 @@ app.registerExtension({
             "1hew_MultiVideoStitch": { base: "video_", addType: "VIDEO", select: null, initial: 1, trailing: "get_video_size" },
             "1hew_MultiMaskBatch": { base: "mask_", addType: "MASK", select: null, initial: 1 },
             "1hew_MultiImageStitch": { base: "image_", addType: "IMAGE", select: null, initial: 2 },
-            "1hew_MultiSwitchSelect": { base: "input_", addType: "*", select: "select", initial: 1, max: 10, outputBase: "output_", outputType: "*" },
+            "1hew_MultiSwitchSelect": { base: "input_", addType: "*", select: "select", initial: 1, max: 50, outputBase: "output_", outputType: "*" },
             "1hew_ImageMainStitch": { base: "image_", addType: "IMAGE", select: null, initial: 3 },
             "1hew_AnySwitchSelect": { base: "input_", addType: "*", select: "select", initial: 1, max: 10 },
             "1hew_TextEncodeQwenImageEdit": { base: "image_", addType: "IMAGE", select: null, initial: 1, max: 10 },

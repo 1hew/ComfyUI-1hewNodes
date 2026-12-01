@@ -90,7 +90,7 @@ def test_schema_exposes_string_select_and_lazy_inputs():
     assert select["default"] == "1"
 
     dynamic = [port for port in schema["inputs"] if port["id"].startswith("input_")]
-    assert len(dynamic) == 10
+    assert len(dynamic) == 50
     assert all(port.get("lazy") is True for port in dynamic)
 
 
@@ -239,7 +239,7 @@ def test_execute_routes_only_selected_inputs():
             input_4="d",
         )
     )
-    assert out == ("a", "b", None, "d", None, None, None, None, None, None)
+    assert out == ("a", "b", None, "d") + (None,) * 46
 
 
 def test_execute_colon_form_selects_one_and_three():
@@ -269,7 +269,7 @@ def test_execute_select_all_routes_every_connected_input():
         MULTI.execute(select="all", input_1="a", input_2="b", input_3="c")
     )
     assert out[:3] == ("a", "b", "c")
-    assert out[3:] == (None,) * 7
+    assert out[3:] == (None,) * 47
 
 
 def test_execute_unmatched_select_outputs_all_none():

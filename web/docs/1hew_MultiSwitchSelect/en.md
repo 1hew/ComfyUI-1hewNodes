@@ -8,15 +8,15 @@
 
 | Name | Port | Type | Default | Range | Description |
 | ---- | ---- | ---- | ------- | ----- | ----------- |
-| `select` | - | STRING | `1` | 1..10 index/range expressions, or `a` / `all` | Same syntax as `Image Batch Index`'s `index`: `1,3`, `1-3`, `[1,3]`, `[1,3)`, `:step`, negative indices; `a` / `all` means every connected input |
+| `select` | - | STRING | `1` | 1..50 index/range expressions, or `a` / `all` | Same syntax as `Image Batch Index`'s `index`: `1,3`, `1-3`, `[1,3]`, `[1,3)`, `:step`, negative indices; `a` / `all` means every connected input |
 | `input_1` | optional | ANY (`*`) | - | - | First candidate input |
-| `input_2…input_10` | optional (dynamic) | ANY (`*`) | - | - | Additional candidate inputs |
+| `input_2…input_50` | optional (dynamic) | ANY (`*`) | - | - | Additional candidate inputs |
 
 ## Outputs
 
 | Name | Type | Description |
 |------|------|-------------|
-| `output_1…output_10` | ANY (`*`) | Only the `output_k` matching an index in `select` carries the value of `input_k`; all others are `None` |
+| `output_1…output_50` | ANY (`*`) | Only the `output_k` matching an index in `select` carries the value of `input_k`; all others are `None` |
 
 ## Supported Syntax (same as Image Batch Index)
 
@@ -32,7 +32,7 @@
 | `[1,5]:2` | Step 2: 1, 3, 5 |
 | `[1:3]` | 1 and 3 (`:` is only step syntax; it does not expand 1, 2, 3) |
 | `-1` | Last connected input; e.g. with `input_1..input_4` connected, this is `input_4` |
-| `[8,12]` | Out-of-range parts are dropped; only 8, 9, 10 remain |
+| `[48,52]` | Out-of-range parts are dropped; only 48, 49, 50 remain |
 | `a`, `all`, `ALL` | Every connected input: 1..N (N = highest connected slot); case-insensitive |
 
 - `[1:3]` is not a range: `:` belongs to the step syntax; use `[1,3]` or `1-3` for a range.
@@ -68,5 +68,5 @@
 - Unselected outputs are `None` (not empty tensors). Downstream nodes connected to those `output_j` ports still execute and receive `None`, which usually errors downstream; only connect the outputs covered by the current `select`.
 - A selected but unconnected `input_k` does not trigger its upstream branch, and `output_k` is `None`.
 - An empty or invalid `select` does not fall back to 1; it selects nothing. Keep the default `1` if you want the first branch selected.
-- The front-end exposes as many output slots as dynamic inputs (1..10); using `output_k` requires the matching `input_k` slot to exist or be connected.
+- The front-end exposes as many output slots as dynamic inputs (1..50); using `output_k` requires the matching `input_k` slot to exist or be connected.
 - Unselected branches are not executed, but their links still have to pass prompt validation (types and required inputs).
