@@ -21,7 +21,8 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 
 ## 📜 更新日志
 
-**v4.6.1**
+**v4.7.0**
+- feat(mask)：新增 `Mask Select Island`——对目标遮罩做连通域标记，整岛保留与选取遮罩至少有一个像素重叠的岛；完全在选取遮罩外或仅与边缘相切的岛会被排除，二值化阈值固定为 0.5、连通规则固定为 8 邻域。
 - feat(logic)：`Multi Switch Select` 的动态输入/输出上限由 10 提高到 50（前后端与文档同步），`select` 的编号表达式可写到 50。
 - feat(text)：恢复 `Text Path Extract (legacy)` 兼容节点——旧工作流里的 `1hew_TextPathExtract` 继续可加载，接口保持改名前的 `text` / `path` / `output_format` / `separator` / `fallback` 与 `text` / `value` / `count` 三输出，便于封装的运行时同时服务旧发布与已迁移工作流；新工作仍建议使用 `Data Path Extract`。
 - change(mask)：`Mask Stroke` 的 `include_mask` 默认改为 `False`——默认只输出描边环；需要“原遮罩 + 描边”的并集时手动打开。
@@ -46,6 +47,10 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 - refactor(data)：把数据类节点统一到 `nodes/data/`，分类改为 `1hewNodes/data`——`Text Path Extract`、`Text Path Replace`、`Multi Dict`、`Multi List`；列表类节点（`List Math Expression`、`List Text`、`List Custom Int` / `Float` / `String` / `Seed`）统一放在 `nodes/list/`，分类为 `1hewNodes/list`。节点 ID 未变，已保存的工作流不受影响。
 - refactor(text)：`Text Path Replace` 与 `Text Path Extract` 对齐——移除 `text` 输出与 `output_format`，输入 `replace` 改名为 `value` 以对应 `value_type`，编辑后的文档通过 `value` 以只含一项的列表输出，排版交给下游。
 - refactor(text)：`Text Path Extract` 只负责取值——移除 `text` / `output_format` / `separator` / `fallback` 四个参数，`value` 始终是每个匹配一项的列表，排版交给 `List Text` / `Text List to String` / `Save Text`。
+- test：覆盖 `Mask Select Island` 的重叠 / 贴边规则，以及提高后的 `Multi Switch Select` 输入 / 输出上限。
+- docs：新增 `Mask Select Island` 中英文文档，更新 `Multi Switch Select` 文档、两份 README 节点表与更新日志。
+
+**v4.6.1**
 - feat(text)：新增 `Text Path Replace`——`Text Path Extract` 的写入部分：读取时用的路径同时决定新值写到哪里。`replace` 列表与匹配位置一一对应，单个值广播到所有位置；数量不一致直接报错，不会写到别处。`value_type` 复用 `Multi Dict` 的转换，`keys` / `count` 类路径只读，`value` 输出为只含一项的列表，根节点是数组时也不会被下游拆开。
 - feat(text)：`Text Path Extract` 的 `value` 输出改为声明式列表输出并始终返回列表（每项一个匹配，未命中为 `[]`），单个列表值不再被 ComfyUI 的逐项执行拆开。
 - feat(list)：新增 `List Math Expression` 与 `List Text`——把核心 `Math Expression` 逐项应用：语法、函数与结果检查相同，但输入输出均为列表，长度为 1 的输入广播，长度不一致时报错；`List Text` 按 `Text List to String` 的前后缀逐项处理并保持列表。

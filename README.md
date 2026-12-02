@@ -21,7 +21,8 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 
 ## 📜 Changelog
 
-**v4.6.1**
+**v4.7.0**
+- feat(mask): Add `Mask Select Island` — label the target mask's connected islands and keep each island that shares at least one pixel with a select mask; islands fully outside the selection or only touching its edge are dropped. Binarization (0.5) and 8-neighborhood connectivity are fixed.
 - feat(logic): `Multi Switch Select` raises its dynamic input/output cap from 10 to 50 (back end, front end and docs in sync), so `select` expressions can address up to index 50.
 - feat(text): restore the `Text Path Extract (legacy)` compatibility node — `1hew_TextPathExtract` in old workflows keeps loading, with the pre-rename `text` / `path` / `output_format` / `separator` / `fallback` inputs and `text` / `value` / `count` outputs, so a sealed runtime can serve both the old release and already-migrated workflows; new work should still use `Data Path Extract`.
 - change(mask): `Mask Stroke`'s `include_mask` now defaults to `False` — the node outputs the stroke ring only; enable it when the union of the base mask and the stroke is needed.
@@ -46,6 +47,10 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 - refactor(data): Group the data nodes under `nodes/data/` with category `1hewNodes/data` — `Text Path Extract`, `Text Path Replace`, `Multi Dict` and `Multi List`; the List nodes (`List Math Expression`, `List Text`, `List Custom Int` / `Float` / `String` / `Seed`) live under `nodes/list/` with category `1hewNodes/list`. Node IDs are unchanged, so saved workflows keep working.
 - refactor(text): `Text Path Replace` now matches `Text Path Extract` — the `text` output and `output_format` are gone, the `replace` input is renamed `value` to match `value_type`, and the edited document leaves through `value` as a one-item list for downstream rendering.
 - refactor(text): `Text Path Extract` now only collects values — the `text` / `output_format` / `separator` / `fallback` inputs are gone, `value` is always a list with one entry per match, and rendering moves to `List Text` / `Text List to String` / `Save Text`.
+- test: Cover `Mask Select Island`'s overlap / edge rules and the raised `Multi Switch Select` input / output limits.
+- docs: Add bilingual docs for `Mask Select Island`, and update the `Multi Switch Select` docs, both README node tables and changelogs.
+
+**v4.6.1**
 - feat(text): Add `Text Path Replace` — the write half of `Text Path Extract`: the same path that reads a value says where the new one goes. A `replace` list is applied one-to-one per match and a single value is broadcast; counts that do not match raise instead of writing somewhere else. `value_type` reuses the `Multi Dict` converter, `keys` / `count` paths are read-only, and the `value` output is a one-item list so a root-level array is not split downstream.
 - feat(text): `Text Path Extract`'s `value` port is now a declared list output and always returns a list (one item per match, `[]` when nothing matches), so a single list-valued match is no longer split by ComfyUI's per-item execution.
 - feat(list): Add `List Math Expression` and `List Text` — core `Math Expression` applied element-wise: same grammar, functions and result checks, but lists in and lists out, with length-1 inputs broadcasting and misaligned lengths raising. `List Text` applies the `Text List to String` prefix / suffix per item and keeps a list.
