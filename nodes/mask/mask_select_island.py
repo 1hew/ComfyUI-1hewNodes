@@ -10,14 +10,14 @@ from comfy_api.latest import io
 from scipy import ndimage
 
 
-class MaskSelectIslandsByMask(io.ComfyNode):
+class MaskSelectIsland(io.ComfyNode):
     FOREGROUND_THRESHOLD = 0.5
     CONNECTIVITY = 2
 
     @classmethod
     def define_schema(cls) -> io.Schema:
         return io.Schema(
-            node_id="1hew_MaskSelectIslandsByMask",
+            node_id="1hew_MaskSelectIsland",
             display_name="Mask Select Island",
             category="1hewNodes/mask",
             inputs=[

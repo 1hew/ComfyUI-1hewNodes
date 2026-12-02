@@ -11,10 +11,10 @@ import torch
 from _node_loader import load_node
 
 NODE = load_node(
-    "mask_select_islands_by_mask_under_test",
-    "nodes/mask/mask_select_islands_by_mask.py",
+    "mask_select_island_under_test",
+    "nodes/mask/mask_select_island.py",
     categories=["mask"],
-).MaskSelectIslandsByMask
+).MaskSelectIsland
 
 
 def _run(target, select):
@@ -42,7 +42,7 @@ def _scene():
 
 def test_schema_declares_inputs():
     schema = NODE.define_schema()
-    assert schema["node_id"] == "1hew_MaskSelectIslandsByMask"
+    assert schema["node_id"] == "1hew_MaskSelectIsland"
     assert schema["display_name"] == "Mask Select Island"
     assert [item["id"] for item in schema["inputs"]] == [
         "target_mask",
