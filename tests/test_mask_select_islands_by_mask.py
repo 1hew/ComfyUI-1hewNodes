@@ -1,4 +1,4 @@
-"""Island selection semantics for Mask Select Islands by Mask.
+"""Island selection semantics for Mask Select Island.
 
 The node labels the target mask, keeps every island that shares at least one
 foreground pixel with the select mask, and returns those islands whole.
@@ -17,13 +17,11 @@ NODE = load_node(
 ).MaskSelectIslandsByMask
 
 
-def _run(target, select, threshold=0.5, connectivity="8"):
+def _run(target, select):
     return asyncio.run(
         NODE.execute(
             target_mask=target,
             select_mask=select,
-            threshold=threshold,
-            connectivity=connectivity,
         )
     )[0]
 
@@ -45,11 +43,10 @@ def _scene():
 def test_schema_declares_inputs():
     schema = NODE.define_schema()
     assert schema["node_id"] == "1hew_MaskSelectIslandsByMask"
+    assert schema["display_name"] == "Mask Select Island"
     assert [item["id"] for item in schema["inputs"]] == [
         "target_mask",
         "select_mask",
-        "threshold",
-        "connectivity",
     ]
 
 
@@ -91,28 +88,27 @@ def test_grayscale_values_are_preserved():
     assert float(out[0, 2, 2]) == 0.75
 
 
-def test_threshold_controls_what_counts_as_overlap():
+def test_fixed_half_threshold_discards_dim_selection():
     target = torch.zeros(1, 8, 8)
     target[0, 1:4, 1:4] = 1.0
     select = torch.zeros(1, 8, 8)
     select[0, 1:4, 1:4] = 0.3
 
-    assert float(_run(target, select, threshold=0.5).max()) == 0.0
-    assert float(_run(target, select, threshold=0.2)[0, 1, 1]) == 1.0
+    assert float(_run(target, select).max()) == 0.0
+
+    select[0, 1:4, 1:4] = 0.6
+    assert float(_run(target, select)[0, 1, 1]) == 1.0
 
 
-def test_connectivity_controls_target_island_grouping():
+def test_diagonally_touching_pixels_form_one_island():
     target = torch.zeros(1, 8, 8)
     target[0, 1:3, 1:3] = 1.0
     target[0, 3:5, 3:5] = 1.0  # diagonal contact with the first block
     select = torch.zeros(1, 8, 8)
     select[0, 1:3, 1:3] = 1.0
 
-    out_8 = _run(target, select, connectivity="8")
-    assert float(out_8[0, 3, 3]) == 1.0  # merged diagonal island kept whole
-
-    out_4 = _run(target, select, connectivity="4")
-    assert float(out_4[0, 3, 3]) == 0.0  # separate island not selected
+    out = _run(target, select)
+    assert float(out[0, 3, 3]) == 1.0  # merged diagonal island kept whole
 
 
 def test_batch_broadcasts_single_selection_mask():

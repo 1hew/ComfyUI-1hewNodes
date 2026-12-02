@@ -11,23 +11,18 @@ from scipy import ndimage
 
 
 class MaskSelectIslandsByMask(io.ComfyNode):
+    FOREGROUND_THRESHOLD = 0.5
+    CONNECTIVITY = 2
+
     @classmethod
     def define_schema(cls) -> io.Schema:
         return io.Schema(
             node_id="1hew_MaskSelectIslandsByMask",
-            display_name="Mask Select Islands by Mask",
+            display_name="Mask Select Island",
             category="1hewNodes/mask",
             inputs=[
                 io.Mask.Input("target_mask"),
                 io.Mask.Input("select_mask"),
-                io.Float.Input(
-                    "threshold", default=0.5, min=0.0, max=1.0, step=0.01
-                ),
-                io.Combo.Input(
-                    "connectivity",
-                    options=["8", "4"],
-                    default="8",
-                ),
             ],
             outputs=[io.Mask.Output(display_name="mask")],
         )
@@ -37,8 +32,6 @@ class MaskSelectIslandsByMask(io.ComfyNode):
         cls,
         target_mask: torch.Tensor,
         select_mask: torch.Tensor,
-        threshold: float = 0.5,
-        connectivity: str = "8",
     ) -> io.NodeOutput:
         target = cls._normalize_masks(target_mask)
         if target is None:
@@ -49,8 +42,6 @@ class MaskSelectIslandsByMask(io.ComfyNode):
         if batch_size == 0 or select is None or int(select.shape[0]) == 0:
             return io.NodeOutput(torch.zeros_like(target))
 
-        threshold_value = max(0.0, min(1.0, float(threshold)))
-        connectivity_value = 2 if str(connectivity) == "8" else 1
         select_batch_size = int(select.shape[0])
 
         concurrency = max(1, min(batch_size, os.cpu_count() or 1))
@@ -64,8 +55,6 @@ class MaskSelectIslandsByMask(io.ComfyNode):
                         cls._select_one,
                         target[idx],
                         select_item,
-                        threshold_value,
-                        connectivity_value,
                     )
 
             tasks.append(run_one())
@@ -90,8 +79,6 @@ class MaskSelectIslandsByMask(io.ComfyNode):
         cls,
         target_2d: torch.Tensor,
         select_2d: torch.Tensor,
-        threshold: float,
-        connectivity: int,
     ) -> torch.Tensor:
         target_np = np.clip(
             target_2d.detach().cpu().numpy().astype(np.float32), 0.0, 1.0
@@ -106,12 +93,12 @@ class MaskSelectIslandsByMask(io.ComfyNode):
                 mode="nearest",
             )[0, 0].numpy()
 
-        target_binary = target_np > float(threshold)
-        select_binary = select_np > float(threshold)
+        target_binary = target_np > cls.FOREGROUND_THRESHOLD
+        select_binary = select_np > cls.FOREGROUND_THRESHOLD
         if not np.any(target_binary) or not np.any(select_binary):
             return torch.zeros_like(target_2d)
 
-        structure = ndimage.generate_binary_structure(2, connectivity)
+        structure = ndimage.generate_binary_structure(2, cls.CONNECTIVITY)
         labeled, _ = ndimage.label(target_binary, structure=structure)
         hit_labels = np.unique(labeled[select_binary])
         hit_labels = hit_labels[hit_labels != 0]
