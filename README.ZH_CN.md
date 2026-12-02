@@ -710,6 +710,7 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | 节点名称 | 功能描述 |
 |---------|----------|
 | Mask Separate | 将遮罩分离为独立的连通区域，支持排序和面积过滤 |
+| Mask Select Islands by Mask | 筛选目标遮罩中与选取遮罩重叠的独立岛并整岛保留，完全在外或仅贴边的岛会被排除 |
 | Mask To BBox Mask | 将遮罩前景转换为最小外接矩形遮罩，支持合并/分离输出和 `divisible_by` 向外对齐 |
 | Mask Fill Hole | 填充遮罩中的封闭区域孔洞，支持批量处理 |
 | Mask Stroke | 对遮罩生成可选补洞的外描边，支持百分比宽度和并集输出 |

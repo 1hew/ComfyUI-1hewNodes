@@ -710,6 +710,7 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Node Name | Description |
 |-----------|-------------|
 | Mask Separate | Separate mask into individual connected regions with sorting and area filtering |
+| Mask Select Islands by Mask | Keep whole islands of the target mask that overlap a select mask, dropping islands fully outside or only touching its edge |
 | Mask To BBox Mask | Convert mask foregrounds into minimum bounding rectangle masks, with merged/separate output and outward `divisible_by` alignment |
 | Mask Fill Hole | Fill holes in enclosed areas of masks with batch processing support |
 | Mask Stroke | Create an optional hole-filled outer stroke mask with percentage width support and union output |
