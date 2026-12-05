@@ -858,7 +858,6 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Multi List | Combine dynamic `any_X` inputs into one array; `extend` splices list/tuple inputs one level, `append` keeps them nested; outputs the whole `list` (list-styled socket) plus compact `json` |
 | Data Path Extract | Read values from the linked `data` (JSON text, fenced JSON, a Python literal, or an already-parsed dict / list) by `data_path` such as `[0].content`, `[-1].bbox[0]` or `values[*].content`; pick the key or value side with `keys[*]` / `values[*]`, count with `.count` / `.length` / `[#]`; `value` is always a list of native values |
 | Data Path Replace | Write values back into the linked `data` at a `data_path` matched by `Data Path Extract`; `value` is linked too (`*`), so one value broadcasts to every match while a list writes one value per match, converted by `value_type`; `data` returns the edited document with the same shape it arrived with |
-| Text Path Extract (legacy) | Compatibility node for pre-rename workflows: keeps the `text` / `path` / `output_format` / `separator` / `fallback` inputs and the `text` / `value` / `count` outputs, with node_id `1hew_TextPathExtract`; new work should use `Data Path Extract` |
 
 ### 📃 List Nodes
 | Node Name | Description |

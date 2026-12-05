@@ -858,7 +858,6 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Multi List | 把动态 `any_X` 合并为数组；`extend` 摊平列表/元组一层，`append` 保留嵌套；同时输出整个 `list`（列表样式端口）与紧凑 `json` |
 | Data Path Extract | 从连线的 `data`（JSON 文本、代码块 JSON、Python 字面量或已解析的 dict / list）按 `data_path`（如 `[0].content`、`[-1].bbox[0]`、`values[*].content`）取值，用 `keys[*]` / `values[*]` 分别取键名 / 值，用 `.count` / `.length` / `[#]` 计数；`value` 始终是原生值列表 |
 | Data Path Replace | 按 `Data Path Extract` 的路径把值写回连线的 `data`；`value` 同样是连线输入（`*`），接单个值时广播到所有匹配位置，接列表时每项对应一个位置，由 `value_type` 转换；`data` 输出的形状与输入一致 |
-| Text Path Extract (legacy) | 兼容改名前的旧工作流：保留 `text` / `path` / `output_format` / `separator` / `fallback` 输入与 `text` / `value` / `count` 三输出，node_id 仍是 `1hew_TextPathExtract`；新工作请用 `Data Path Extract` |
 
 ### 📃 列表节点
 | 节点名称 | 功能描述 |
