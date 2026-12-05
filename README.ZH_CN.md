@@ -21,6 +21,9 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 
 ## 📜 更新日志
 
+**v4.7.1**
+- refactor(data)：移除 `Text Path Extract` legacy 兼容节点——旧 `1hew_TextPathExtract` 工作流仍会通过已有替换映射迁移到 `Data Path Extract`，因此已保存的工作流可继续加载，仓库不再保留重复节点。
+
 **v4.7.0**
 - feat(mask)：新增 `Mask Select Island`——对目标遮罩做连通域标记，整岛保留与选取遮罩至少有一个像素重叠的岛；完全在选取遮罩外或仅与边缘相切的岛会被排除，二值化阈值固定为 0.5、连通规则固定为 8 邻域。
 - feat(logic)：`Multi Switch Select` 的动态输入/输出上限由 10 提高到 50（前后端与文档同步），`select` 的编号表达式可写到 50。

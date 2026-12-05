@@ -21,6 +21,9 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 
 ## 📜 Changelog
 
+**v4.7.1**
+- refactor(data): Remove the legacy `Text Path Extract` compatibility node — `1hew_TextPathExtract` workflows still map to `Data Path Extract` through the existing replacement entry, so saved workflows keep loading while the duplicate node is gone.
+
 **v4.7.0**
 - feat(mask): Add `Mask Select Island` — label the target mask's connected islands and keep each island that shares at least one pixel with a select mask; islands fully outside the selection or only touching its edge are dropped. Binarization (0.5) and 8-neighborhood connectivity are fixed.
 - feat(logic): `Multi Switch Select` raises its dynamic input/output cap from 10 to 50 (back end, front end and docs in sync), so `select` expressions can address up to index 50.
