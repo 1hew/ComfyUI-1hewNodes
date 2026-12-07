@@ -21,6 +21,7 @@ from comfy_api.input import VideoInput
 from comfy_api.latest import io, ui
 from comfy_api.util import VideoContainer
 
+from ...utils._audio_ops import libopus_sample_rate, make_audio_resampler
 from ...utils._file_ops import (
     is_absolute_like,
     sanitize_filename_prefix,
@@ -738,9 +739,13 @@ class SaveVideo(io.ComfyNode):
                         out_video.options = {"crf": "30", "auto-alt-ref": "0"}
 
                         out_audio = None
+                        audio_resampler = None
                         if inp.streams.audio:
                             in_audio = inp.streams.audio[0]
-                            out_audio = out.add_stream("libopus", rate=in_audio.rate or 48000)
+                            out_sr = libopus_sample_rate(in_audio.rate)
+                            out_audio = out.add_stream("libopus", rate=out_sr)
+                            if int(in_audio.rate or 0) != out_sr:
+                                audio_resampler = make_audio_resampler(out_sr)
 
                         if not strip_metadata:
                             out.metadata.update(inp.metadata)
@@ -753,13 +758,24 @@ class SaveVideo(io.ComfyNode):
                                         out.mux(out_pkt)
                             elif packet.stream.type == "audio" and out_audio:
                                 for frame in packet.decode():
-                                    frame.pts = None
-                                    for out_pkt in out_audio.encode(frame):
-                                        out.mux(out_pkt)
+                                    frames = (
+                                        audio_resampler.resample(frame)
+                                        if audio_resampler is not None
+                                        else [frame]
+                                    )
+                                    for resampled in frames:
+                                        resampled.pts = None
+                                        for out_pkt in out_audio.encode(resampled):
+                                            out.mux(out_pkt)
 
                         for pkt in out_video.encode(None):
                             out.mux(pkt)
                         if out_audio:
+                            if audio_resampler is not None:
+                                for resampled in audio_resampler.resample(None) or []:
+                                    resampled.pts = None
+                                    for out_pkt in out_audio.encode(resampled):
+                                        out.mux(out_pkt)
                             for pkt in out_audio.encode(None):
                                 out.mux(pkt)
 

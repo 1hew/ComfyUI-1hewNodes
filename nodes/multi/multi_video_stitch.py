@@ -19,6 +19,7 @@ import torch
 import torch.nn.functional as F
 from comfy_api.latest import io
 
+from ...utils._audio_ops import libopus_sample_rate, make_audio_resampler
 from ...utils._image_ops import (
     ensure_channels,
     pad_color_is_transparent,
@@ -429,6 +430,7 @@ class MultiVideoStitch(io.ComfyNode):
 
         audio_np = None
         audio_rate = 44100
+        audio_resampler = None
         audio_channels = 2
         audio_layout = "stereo"
         waveform = cls._extract_waveform(audio)
@@ -460,11 +462,18 @@ class MultiVideoStitch(io.ComfyNode):
 
             out_audio = None
             if audio_np is not None:
+                out_sr = (
+                    libopus_sample_rate(audio_rate)
+                    if audio_codec == "libopus"
+                    else audio_rate
+                )
                 out_audio = output.add_stream(
-                    audio_codec, rate=audio_rate, layout=audio_layout
+                    audio_codec, rate=out_sr, layout=audio_layout
                 )
                 if audio_codec == "aac":
                     out_audio.bit_rate = 128000
+                if out_sr != audio_rate:
+                    audio_resampler = make_audio_resampler(out_sr, audio_layout)
 
             for index in range(int(total)):
                 frame = av.VideoFrame.from_ndarray(images_np[index], format=input_pix_fmt)
@@ -492,9 +501,20 @@ class MultiVideoStitch(io.ComfyNode):
                     )
                     audio_frame.sample_rate = audio_rate
                     audio_frame.pts = pts
-                    for packet in out_audio.encode(audio_frame):
-                        output.mux(packet)
+                    if audio_resampler is None:
+                        for packet in out_audio.encode(audio_frame):
+                            output.mux(packet)
+                    else:
+                        for frame in audio_resampler.resample(audio_frame):
+                            frame.pts = None
+                            for packet in out_audio.encode(frame):
+                                output.mux(packet)
                     pts += count
+                if audio_resampler is not None:
+                    for frame in audio_resampler.resample(None) or []:
+                        frame.pts = None
+                        for packet in out_audio.encode(frame):
+                            output.mux(packet)
                 for packet in out_audio.encode(None):
                     output.mux(packet)
 

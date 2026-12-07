@@ -19,6 +19,7 @@ import torch.nn.functional as functional
 import torchaudio
 from comfy_api.latest import io, ui
 
+from ...utils._audio_ops import libopus_sample_rate, make_audio_resampler
 from ...utils._file_ops import (
     is_absolute_like,
     sanitize_filename_prefix,
@@ -403,15 +404,23 @@ class SaveVideoByImage(io.ComfyNode):
 
                 out_audio = None
                 audio_container = None
+                audio_resampler = None
                 try:
                     if audio_path:
                         audio_container = av.open(audio_path)
                         if not audio_container.streams.audio:
                             raise RuntimeError("Prepared audio file has no audio stream")
                         in_audio = audio_container.streams.audio[0]
-                        out_audio = output.add_stream(
-                            audio_codec, rate=in_audio.rate or 44100,
+                        audio_rate = (
+                            libopus_sample_rate(in_audio.rate)
+                            if audio_codec == "libopus"
+                            else int(in_audio.rate or 44100)
                         )
+                        out_audio = output.add_stream(
+                            audio_codec, rate=audio_rate,
+                        )
+                        if int(in_audio.rate or 0) != audio_rate:
+                            audio_resampler = make_audio_resampler(audio_rate)
 
                     if metadata_comment:
                         output.metadata["comment"] = metadata_comment
@@ -466,12 +475,23 @@ class SaveVideoByImage(io.ComfyNode):
                                 for frame in packet.decode():
                                     if max_samples > 0 and samples_encoded >= max_samples:
                                         break
-                                    frame.pts = None
-                                    for pkt in out_audio.encode(frame):
-                                        output.mux(pkt)
                                     samples_encoded += frame.samples
+                                    frames = (
+                                        audio_resampler.resample(frame)
+                                        if audio_resampler is not None
+                                        else [frame]
+                                    )
+                                    for resampled in frames:
+                                        resampled.pts = None
+                                        for pkt in out_audio.encode(resampled):
+                                            output.mux(pkt)
                                 if max_samples > 0 and samples_encoded >= max_samples:
                                     break
+                            if audio_resampler is not None:
+                                for resampled in audio_resampler.resample(None) or []:
+                                    resampled.pts = None
+                                    for pkt in out_audio.encode(resampled):
+                                        output.mux(pkt)
                             for pkt in out_audio.encode(None):
                                 output.mux(pkt)
                         except Exception as exc:

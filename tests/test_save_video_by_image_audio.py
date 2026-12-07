@@ -82,6 +82,13 @@ class SaveVideoAudioTests(unittest.TestCase):
     def test_webm_with_supported_opus_rate(self):
         self.assert_audible(self.save(self.audio(2, rate=48000), alpha=True, save_output=False), "opus", 48000)
 
+    def test_webm_resamples_44100_audio_to_opus(self):
+        self.assert_audible(self.save(self.audio(2, rate=44100), alpha=True, save_output=False), "opus", 48000)
+
+    def test_alpha_webm_preview_resamples_44100_audio(self):
+        self.assert_audible(self.save(self.audio(2, rate=44100), alpha=True), "aac", 44100)
+        self.assert_audible(Path(self.directory) / "test.webm", "opus", 48000)
+
     def test_alpha_mov_and_webm_preview_have_audio(self):
         self.assert_audible(self.save(self.audio(2, rate=48000), alpha=True), "aac", 48000)
         self.assert_audible(Path(self.directory) / "test.webm", "opus", 48000)

@@ -16,6 +16,7 @@ import numpy as np
 import torch
 from comfy_api.latest import io
 
+from ...utils._audio_ops import libopus_sample_rate, make_audio_resampler
 from ...utils._video_io import (
     VALID_VIDEO_EXTENSIONS,
     VideoComponents,
@@ -111,6 +112,7 @@ class VideoFromFileWithSettings:
 
         out_audio = None
         audio_np = None
+        audio_resampler = None
         a_sr = 44100
         ch = 2
         layout = "stereo"
@@ -152,9 +154,16 @@ class VideoFromFileWithSettings:
             out_video.rate = Fraction(fps).limit_denominator(10001)
 
             if audio_np is not None:
-                out_audio = output.add_stream(audio_codec_name, rate=a_sr, layout=layout)
+                out_sr = (
+                    libopus_sample_rate(a_sr)
+                    if audio_codec_name == "libopus"
+                    else a_sr
+                )
+                out_audio = output.add_stream(audio_codec_name, rate=out_sr, layout=layout)
                 if audio_codec_name == "aac":
                     out_audio.bit_rate = 128_000
+                if out_sr != a_sr:
+                    audio_resampler = make_audio_resampler(out_sr, layout)
 
             for i in range(T):
                 frame = av.VideoFrame.from_ndarray(images_np[i], format=input_fmt)
@@ -177,10 +186,21 @@ class VideoFromFileWithSettings:
                     af = av.AudioFrame.from_ndarray(chunk, format="fltp", layout=layout)
                     af.sample_rate = a_sr
                     af.pts = pts
-                    for pkt in out_audio.encode(af):
-                        output.mux(pkt)
+                    if audio_resampler is None:
+                        for pkt in out_audio.encode(af):
+                            output.mux(pkt)
+                    else:
+                        for frame in audio_resampler.resample(af):
+                            frame.pts = None
+                            for pkt in out_audio.encode(frame):
+                                output.mux(pkt)
                     pts += n
 
+                if audio_resampler is not None:
+                    for frame in audio_resampler.resample(None) or []:
+                        frame.pts = None
+                        for pkt in out_audio.encode(frame):
+                            output.mux(pkt)
                 for pkt in out_audio.encode(None):
                     output.mux(pkt)
 
@@ -247,6 +267,7 @@ def _encode_components_to_video_path(components: VideoComponents, out_path: str)
 
     out_audio_obj = None
     audio_np = None
+    audio_resampler = None
     a_sr = 44100
     ch = 2
     layout = "stereo"
@@ -292,9 +313,16 @@ def _encode_components_to_video_path(components: VideoComponents, out_path: str)
         out_video.rate = Fraction(fps).limit_denominator(10001)
 
         if audio_np is not None:
-            out_audio_obj = output.add_stream(audio_codec_name, rate=a_sr, layout=layout)
+            out_sr = (
+                libopus_sample_rate(a_sr)
+                if audio_codec_name == "libopus"
+                else a_sr
+            )
+            out_audio_obj = output.add_stream(audio_codec_name, rate=out_sr, layout=layout)
             if audio_codec_name == "aac":
                 out_audio_obj.bit_rate = 128_000
+            if out_sr != a_sr:
+                audio_resampler = make_audio_resampler(out_sr, layout)
 
         T = images_np.shape[0]
         for i in range(T):
@@ -318,10 +346,21 @@ def _encode_components_to_video_path(components: VideoComponents, out_path: str)
                 af = av.AudioFrame.from_ndarray(chunk, format="fltp", layout=layout)
                 af.sample_rate = a_sr
                 af.pts = pts
-                for pkt in out_audio_obj.encode(af):
-                    output.mux(pkt)
+                if audio_resampler is None:
+                    for pkt in out_audio_obj.encode(af):
+                        output.mux(pkt)
+                else:
+                    for frame in audio_resampler.resample(af):
+                        frame.pts = None
+                        for pkt in out_audio_obj.encode(frame):
+                            output.mux(pkt)
                 pts += n
 
+            if audio_resampler is not None:
+                for frame in audio_resampler.resample(None) or []:
+                    frame.pts = None
+                    for pkt in out_audio_obj.encode(frame):
+                        output.mux(pkt)
             for pkt in out_audio_obj.encode(None):
                 output.mux(pkt)
 
@@ -711,9 +750,13 @@ def _ensure_preview_proxy_webm(source_path: str, include_audio: bool = True) -> 
                 }
 
                 out_audio = None
+                audio_resampler = None
                 if include_audio and inp.streams.audio:
                     in_audio = inp.streams.audio[0]
-                    out_audio = out.add_stream("libopus", rate=in_audio.rate or 48000)
+                    out_sr = libopus_sample_rate(in_audio.rate)
+                    out_audio = out.add_stream("libopus", rate=out_sr)
+                    if int(in_audio.rate or 0) != out_sr:
+                        audio_resampler = make_audio_resampler(out_sr)
 
                 for packet in inp.demux():
                     if packet.stream.type == "video":
@@ -727,13 +770,24 @@ def _ensure_preview_proxy_webm(source_path: str, include_audio: bool = True) -> 
                                 out.mux(out_packet)
                     elif packet.stream.type == "audio" and out_audio is not None:
                         for frame in packet.decode():
-                            frame.pts = None
-                            for out_packet in out_audio.encode(frame):
-                                out.mux(out_packet)
+                            frames = (
+                                audio_resampler.resample(frame)
+                                if audio_resampler is not None
+                                else [frame]
+                            )
+                            for resampled in frames:
+                                resampled.pts = None
+                                for out_packet in out_audio.encode(resampled):
+                                    out.mux(out_packet)
 
                 for out_packet in out_video.encode(None):
                     out.mux(out_packet)
                 if out_audio is not None:
+                    if audio_resampler is not None:
+                        for resampled in audio_resampler.resample(None) or []:
+                            resampled.pts = None
+                            for out_packet in out_audio.encode(resampled):
+                                out.mux(out_packet)
                     for out_packet in out_audio.encode(None):
                         out.mux(out_packet)
 
