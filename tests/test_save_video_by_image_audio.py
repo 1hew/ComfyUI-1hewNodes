@@ -104,9 +104,14 @@ class SaveVideoAudioTests(unittest.TestCase):
         self.assertFalse(list(Path(self.directory).glob("*_audio.wav")))
         self.assertFalse((Path(self.directory) / "test.mp4").exists())
 
-    def test_dependency_failure_is_reported(self):
+    def test_torchcodec_missing_falls_back_to_wav(self):
         with patch.object(self.module.torchaudio, "save", side_effect=ImportError("TorchCodec unavailable")):
-            with self.assertRaisesRegex(RuntimeError, "TorchCodec unavailable"):
+            self.assert_audible(self.save(self.audio(2)), "aac", 44100)
+        self.assertFalse(list(Path(self.directory).glob("*_audio.wav")))
+
+    def test_unrelated_audio_save_failure_still_raises(self):
+        with patch.object(self.module.torchaudio, "save", side_effect=RuntimeError("boom")):
+            with self.assertRaisesRegex(RuntimeError, "boom"):
                 self.save(self.audio())
         self.assertFalse(list(Path(self.directory).glob("*_audio.wav")))
 

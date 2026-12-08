@@ -56,6 +56,38 @@ def _new_progress_bar(total: int):
         return None
 
 
+def _torchcodec_missing(exc: BaseException) -> bool:
+    seen = set()
+    current = exc
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, ImportError) and "torchcodec" in str(current).lower():
+            return True
+        current = current.__cause__ or current.__context__
+    return "torchcodec" in str(exc).lower()
+
+
+def _save_waveform_wav(path: str, waveform: torch.Tensor, sample_rate) -> None:
+    """Write PCM16 WAV without torchaudio's torchcodec backend."""
+    import wave
+
+    import numpy as np
+
+    data = waveform.detach().to(dtype=torch.float32, device="cpu")
+    if data.dim() == 1:
+        data = data.unsqueeze(0)
+    if data.dim() != 2:
+        raise ValueError(f"waveform must be 1D or 2D, got shape {tuple(data.shape)}")
+    channels = int(data.shape[0])
+    pcm = np.clip(data.numpy().T, -1.0, 1.0)
+    pcm = np.rint(pcm * 32767.0).astype("<i2")
+    with wave.open(path, "wb") as handle:
+        handle.setnchannels(channels)
+        handle.setsampwidth(2)
+        handle.setframerate(round(float(sample_rate)))
+        handle.writeframes(pcm.tobytes())
+
+
 class SaveVideoByImage(io.ComfyNode):
     @classmethod
     def define_schema(cls):
@@ -241,7 +273,14 @@ class SaveVideoByImage(io.ComfyNode):
                         raise ValueError("AUDIO requires waveform and sample_rate")
                     if waveform.dim() == 3:
                         waveform = waveform.squeeze(0)
-                    torchaudio.save(audio_path, waveform, sample_rate)
+                    try:
+                        torchaudio.save(audio_path, waveform, sample_rate)
+                    except Exception as exc:
+                        # torchaudio>=2.9 needs torchcodec to encode WAV; some
+                        # ComfyUI runtimes omit it, so write PCM16 directly.
+                        if not _torchcodec_missing(exc):
+                            raise
+                        _save_waveform_wav(audio_path, waveform, sample_rate)
                 except Exception as exc:
                     raise RuntimeError(f"Failed to prepare video audio: {exc}") from exc
 
