@@ -21,6 +21,12 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 
 ## 📜 更新日志
 
+**v4.8.0**
+- feat(io)：新增 `Save SVG`——原样保存 ComfyUI 的 `SVG` 类型（内嵌 base64 位图保持上游原始分辨率，不缩放、不重编码），展开内部 `<use href="#id">` 引用——Illustrator 不展开指向 `<defs>` 的 `<use>`，会显示空文字图层；把 `<image href>` 改为 `xlink:href`——Illustrator 2024 对纯 `href` 只建立置入项、不渲染像素，背景会变空；并追加 `<desc>` workflow 块供 pysssss 的 SVG 拖回处理器读取；矢量层、版式与 prompt/workflow 元数据保持不变。
+- feat(image)：新增 `Image Resize Gemini Nano Banana 3`、`String Ratio Gemini Nano Banana 3`、`String Resolution Gemini Nano Banana 3`，共用 `utils/_gemini_nano_banana_3.py` 的官方尺寸表（14 种比例 × 1k/2k/4k/8k）；resize 节点新增 8k 预设与按面积自动选档。
+- test：覆盖 `<use>` 展开、`xlink:href` 改写、元数据替换/移除、`<desc>` workflow 块、绝对路径、自动编号、临时预览，以及内嵌位图按原始尺寸原样保留。
+- docs：新增 `Save SVG` 与 Nano Banana 3 三个节点的中英文文档，并同步 README 节点表与更新日志。
+
 **v4.7.1**
 - refactor(data)：移除 `Text Path Extract` legacy 兼容节点——旧 `1hew_TextPathExtract` 工作流仍会通过已有替换映射迁移到 `Data Path Extract`，因此已保存的工作流可继续加载，仓库不再保留重复节点。
 
@@ -670,6 +676,7 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Image Resize Jimeng | 适配即梦常用分辨率的图像尺寸调整，支持按面积定档的 auto 匹配 |
 | Image Resize Gemini 3.0 Pro Image | 适配 Gemini 3.0 Pro 预设分辨率，支持按面积定档的 auto 匹配与 image/mask 同步变换 |
 | Image Resize Gemini 3.1 Flash Image | 适配 Gemini 3.1 Flash 预设分辨率，支持按面积定档的 auto 匹配与 0.5k/1k/2k/4k 档位 |
+| Image Resize Gemini Nano Banana 3 | 适配 Gemini Nano Banana 3 官方预设分辨率，支持 1k/2k/4k/8k 档位、14 种比例与按面积定档的 auto 匹配 |
 | Image Resize GPT Image 2.0 | 适配 GPT Image 2.0 尺寸，支持按面积定档的 auto 预设匹配、dynamic 动态保比例档位与 1k/2k/4k 固定预设 |
 | Image Resize Doubao Seedream 5.0 Pro | 适配豆包 Seedream 5.0 Pro 官方 1k/1.5k/2k 精确预设，支持按档位自动匹配、动态尺寸与 image/mask 同步变换 |
 | Image Resize Qwen Image 3.0 Pro | 适配 Qwen Image 3.0 Pro 的 1k/2k 预设，支持按档位自动匹配、动态尺寸与 image/mask 同步变换 |
@@ -832,11 +839,13 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 |---------|----------|
 | String Ratio GPT Image 2.0 | 从输入图像推断最接近的 GPT 2.0 图像模型支持比例；未连接图像时透传所选比例 |
 | String Ratio Gemini 3.1 Flash Image | 从输入图像推断最接近的 Gemini 3.1 Flash 支持比例；未连接图像时透传所选比例 |
+| String Ratio Gemini Nano Banana 3 | 从输入图像推断最接近的 Gemini Nano Banana 3 支持比例；未连接图像时透传所选比例 |
 | String Ratio Jimeng | 从输入图像推断最接近的 Jimeng 支持比例；未连接图像时透传所选比例 |
 | String Ratio Doubao Seedream 5.0 Pro | 从输入图像推断最接近的 Doubao Seedream 5.0 Pro 支持比例；未连接图像时透传所选比例 |
 | String Ratio Qwen Image 3.0 Pro | 从输入图像推断最接近的 Qwen Image 3.0 Pro 支持比例；未连接图像时透传所选比例 |
 | String Resolution GPT Image 2.0 | 从输入图像推断最接近的 GPT Image 2.0 分辨率档位（`1k` / `2k` / `4k`）；未连接图像时透传所选标签 |
 | String Resolution Gemini 3.1 Flash Image | 从输入图像推断最接近的 Gemini 3.1 Flash Image 分辨率档位（`0.5k` / `1k` / `2k` / `4k`）；未连接图像时透传所选标签 |
+| String Resolution Gemini Nano Banana 3 | 从输入图像推断最接近的 Gemini Nano Banana 3 分辨率档位（`1k` / `2k` / `4k` / `8k`）；未连接图像时透传所选标签 |
 | String Resolution Jimeng | 从输入图像推断最接近的即梦分辨率档位（`1k` / `2k` / `4k`）；未连接图像时透传所选标签 |
 | String Resolution Doubao Seedream 5.0 Pro | 从输入图像推断最接近的 Doubao Seedream 5.0 Pro 分辨率档位（`1k` / `1.5k` / `2k`）；未连接图像时透传所选标签 |
 | String Resolution Qwen Image 3.0 Pro | 从输入图像推断最接近的 Qwen Image 3.0 Pro 分辨率档位（`1k` / `2k`）；未连接图像时透传所选标签 |
@@ -884,6 +893,7 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Load Video to Image | 将视频解码为图像帧批次、音频、fps 与帧数信息 |
 | Save Audio | 将 AUDIO 保存为 FLAC/WAV/MP3/Opus（默认 mp3），支持输出/临时目录、元数据写入、批量拆分、空输入直通与节点内播放器预览 |
 | Save Image | 保存图像批次到输出/临时目录，并输出保存后的绝对路径 |
+| Save SVG | 原样保存 ComfyUI 的 `SVG` 类型，展开 `<use>` 引用并把 `<image href>` 改为 `xlink:href`——让 Gemini SVG 在 Illustrator 中正常打开且文字、分组与原始背景位图都在；支持输出/临时目录、自动编号与 prompt/workflow 元数据 |
 | Save Text | 将文本/字典/列表/数字等通配输入保存为 `txt` / `csv` / `md` / `json`（固定 UTF-8），支持自动编号、元数据与仅预览模式 |
 | Save Video by Image | 将图像批次编码为视频，支持可选音频混流与 Alpha 输出策略 |
 | Save Video | 保存 VIDEO 对象并返回路径，沿用容器扩展名并生成 Alpha 预览 |

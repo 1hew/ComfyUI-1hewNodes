@@ -21,6 +21,12 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 
 ## 📜 Changelog
 
+**v4.8.0**
+- feat(io): Add `Save SVG` — saves the ComfyUI `SVG` type as-is (embedded base64 rasters keep their original resolution, with no downscaling or re-encoding), expands internal `<use href="#id">` references because Illustrator drops uses pointing into `<defs>` and would otherwise show an empty typography group, rewrites `<image href>` to `xlink:href` because Illustrator 2024 creates a placed item for plain `href` but renders no pixels, and appends a `<desc>` workflow block for the pysssss SVG drop handler; vector layers, layout and prompt/workflow metadata are preserved.
+- feat(image): Add `Image Resize Gemini Nano Banana 3`, `String Ratio Gemini Nano Banana 3` and `String Resolution Gemini Nano Banana 3`, sharing the official Nano Banana 3 size table (14 ratios × 1k/2k/4k/8k) in `utils/_gemini_nano_banana_3.py`; the resize node adds 8k presets and area-tiered auto matching.
+- test: Cover `<use>` expansion, `xlink:href` rewriting, metadata replacement/removal, the `<desc>` workflow block, absolute paths, auto-increment naming, temp previews, and pass-through of embedded rasters at their original size.
+- docs: Add bilingual docs for `Save SVG` and the Nano Banana 3 nodes, and update the README node lists and changelog.
+
 **v4.7.1**
 - refactor(data): Remove the legacy `Text Path Extract` compatibility node — `1hew_TextPathExtract` workflows still map to `Data Path Extract` through the existing replacement entry, so saved workflows keep loading while the duplicate node is gone.
 
@@ -670,6 +676,7 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Image Resize Jimeng | Resize for Jimeng-oriented presets with area-tiered auto matching and 1k/2k/4k fixed presets |
 | Image Resize Gemini 3.0 Pro Image | Gemini 3.0 Pro preset size adapter with area-tiered auto matching and synchronized image/mask transforms |
 | Image Resize Gemini 3.1 Flash Image | Gemini 3.1 Flash preset size adapter with area-tiered auto matching across 0.5k/1k/2k/4k tiers and extreme aspect ratios |
+| Image Resize Gemini Nano Banana 3 | Gemini Nano Banana 3 official preset size adapter with 1k/2k/4k/8k tiers, 14 aspect ratios, and area-tiered auto matching |
 | Image Resize GPT Image 2.0 | GPT Image 2.0 size adapter with area-tiered auto preset matching, dynamic aspect-preserving tiers, and 1k/2k/4k fixed presets |
 | Image Resize Doubao Seedream 5.0 Pro | Doubao Seedream 5.0 Pro size adapter with official 1k/1.5k/2k presets, tiered auto matching, dynamic sizing, and synchronized image/mask transforms |
 | Image Resize Qwen Image 3.0 Pro | Qwen Image 3.0 Pro size adapter with 1k/2k presets, tiered auto matching, dynamic sizing, and synchronized image/mask transforms |
@@ -832,11 +839,13 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 |-----------|-------------|
 | String Ratio GPT Image 2.0 | Infer the nearest GPT 2.0 image supported aspect ratio from input images, or pass through the selected ratio when no image is connected |
 | String Ratio Gemini 3.1 Flash Image | Infer the nearest Gemini 3.1 Flash supported aspect ratio from input images, or pass through the selected ratio when no image is connected |
+| String Ratio Gemini Nano Banana 3 | Infer the nearest Gemini Nano Banana 3 supported aspect ratio from input images, or pass through the selected ratio when no image is connected |
 | String Ratio Jimeng | Infer the nearest Jimeng supported aspect ratio from input images, or pass through the selected ratio when no image is connected |
 | String Ratio Doubao Seedream 5.0 Pro | Infer the nearest Doubao Seedream 5.0 Pro supported aspect ratio from input images, or pass through the selected ratio when no image is connected |
 | String Ratio Qwen Image 3.0 Pro | Infer the nearest Qwen Image 3.0 Pro supported aspect ratio from input images, or pass through the selected ratio when no image is connected |
 | String Resolution GPT Image 2.0 | Infer the nearest GPT Image 2.0 resolution tier (`1k` / `2k` / `4k`) from input images, or pass through the selected label when no image is connected |
 | String Resolution Gemini 3.1 Flash Image | Infer the nearest Gemini 3.1 Flash Image resolution tier (`0.5k` / `1k` / `2k` / `4k`) from input images, or pass through the selected label when no image is connected |
+| String Resolution Gemini Nano Banana 3 | Infer the nearest Gemini Nano Banana 3 resolution tier (`1k` / `2k` / `4k` / `8k`) from input images, or pass through the selected label when no image is connected |
 | String Resolution Jimeng | Infer the nearest Jimeng resolution tier (`1k` / `2k` / `4k`) from input images, or pass through the selected label when no image is connected |
 | String Resolution Doubao Seedream 5.0 Pro | Infer the nearest Doubao Seedream 5.0 Pro resolution tier (`1k` / `1.5k` / `2k`) from input images, or pass through the selected label when no image is connected |
 | String Resolution Qwen Image 3.0 Pro | Infer the nearest Qwen Image 3.0 Pro resolution tier (`1k` / `2k`) from input images, or pass through the selected label when no image is connected |
@@ -884,6 +893,7 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Load Video to Image | Decode a video into an image batch, audio, fps, and frame count |
 | Save Audio | Save an AUDIO object as FLAC/WAV/MP3/Opus (default mp3) with output/temp routing, optional metadata, batch splitting, empty-input pass-through, and an in-node audio player preview |
 | Save Image | Save image batches to output/temp and return absolute saved file paths |
+| Save SVG | Save the ComfyUI `SVG` type as-is, expand internal `<use>` references and convert `<image href>` to `xlink:href` — so Gemini SVGs open in Illustrator with real text, groups and the original background bitmap instead of empty layers — plus output/temp routing, auto-increment naming, and prompt/workflow metadata |
 | Save Text | Save wildcard text, dict, list or scalar input as `txt` / `csv` / `md` / `json` (UTF-8) with auto-increment naming, metadata, and preview-only mode |
 | Save Video by Image | Encode an image batch into a video with optional audio muxing and alpha support |
 | Save Video | Save a VIDEO object to disk with container extension preservation and alpha preview |
