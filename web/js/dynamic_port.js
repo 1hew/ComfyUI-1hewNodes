@@ -1,5 +1,35 @@
 import { app } from "../../../scripts/app.js";
 
+// 浏览器空闲时会节流 requestAnimationFrame，setDirtyCanvas 只在下一帧真正绘制时
+// 才重排控件与连线；等不到这一帧时用户必须先点一下画布。这里在连接事务结束后
+// 合并触发一次真实绘制，不再依赖渲染循环的调度。
+const pendingDrawGraphs = new Set();
+let pendingDrawTimer = null;
+
+function scheduleForcedDraw(graph) {
+    if (!graph) return;
+    pendingDrawGraphs.add(graph);
+    if (pendingDrawTimer !== null) return;
+    pendingDrawTimer = setTimeout(() => {
+        pendingDrawTimer = null;
+        const graphs = [...pendingDrawGraphs];
+        pendingDrawGraphs.clear();
+        for (const g of graphs) {
+            try {
+                let drew = false;
+                g.canvasAction?.((canvas) => {
+                    if (typeof canvas?.draw !== "function") return;
+                    canvas.draw(true, true);
+                    drew = true;
+                });
+                if (!drew) g.setDirtyCanvas?.(true, true);
+            } catch (_) {
+                g.setDirtyCanvas?.(true, true);
+            }
+        }
+    }, 0);
+}
+
 app.registerExtension({
     name: "ComfyUI-1hewNodesV3.DynamicPorts",
     async beforeRegisterNodeDef(nodeType, nodeData, app) {
@@ -81,9 +111,13 @@ app.registerExtension({
             if (!enableAutoCompact) {
                 return;
             }
-            setTimeout(() => compactNodeHeight(node), 0);
-            setTimeout(() => compactNodeHeight(node), 120);
-            setTimeout(() => compactNodeHeight(node), 600);
+            const run = () => {
+                compactNodeHeight(node);
+                scheduleForcedDraw(node.graph);
+            };
+            setTimeout(run, 0);
+            setTimeout(run, 120);
+            setTimeout(run, 600);
         }
 
         function listDynamicInputs(node) {
@@ -314,6 +348,7 @@ app.registerExtension({
                     normalizeDynamicTypes(node);
                     ensureTrailingAnchor(node);
                     node.setDirtyCanvas(true, true);
+                    scheduleForcedDraw(node.graph);
                 }
             }, 20);
         }
