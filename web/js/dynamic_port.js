@@ -116,20 +116,31 @@ app.registerExtension({
             return -1;
         }
 
+        function getGraphLink(node, id) {
+            const links = node?.graph?.links;
+            if (!links || id == null) return null;
+            return typeof links.get === "function" ? (links.get(id) ?? null) : (links[id] ?? null);
+        }
+
         // 把指定输入移到末尾，并同步被移动区间内链接的 target_slot。
+        // 1.6x 里 input.link 是按槽位索引反查的派生 getter：splice 之后再用
+        // inputs[i].link 推导，拿到的就是 target_slot === i 的那条 link，回写等于
+        // no-op，槽对象移动而连线留在旧索引。这里按“槽对象 → linkId”快照后回写。
         function moveInputToEnd(node, index) {
             const inputs = node.inputs || [];
             if (index < 0 || index >= inputs.length - 1) return;
+            const snapshot = new Map();
+            for (const slot of inputs) {
+                const id = slot?.link;
+                if (id != null) snapshot.set(slot, id);
+            }
             const [moved] = inputs.splice(index, 1);
             inputs.push(moved);
-            const links = node.graph?.links;
-            if (links) {
-                for (let i = index; i < inputs.length; i++) {
-                    const linkId = inputs[i]?.link;
-                    if (linkId == null) continue;
-                    const link = links[linkId];
-                    if (link) link.target_slot = i;
-                }
+            for (let i = 0; i < inputs.length; i++) {
+                const linkId = snapshot.get(inputs[i]);
+                if (linkId == null) continue;
+                const link = getGraphLink(node, linkId);
+                if (link && link.target_slot !== i) link.target_slot = i;
             }
         }
 

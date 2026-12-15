@@ -48,8 +48,10 @@ export function createLoadImagePreviewController({
             node.setDirtyCanvas?.(true, true);
 
             try {
-                const clipspace = window?.ComfyApp?.clipspace;
-                const clipspaceNode = window?.ComfyApp?.clipspace_return_node;
+                // 1.61 起只有 window.comfyAPI.app.ComfyApp，window.ComfyApp 已不存在。
+                const comfyApp = window?.comfyAPI?.app?.ComfyApp ?? window?.ComfyApp;
+                const clipspace = comfyApp?.clipspace;
+                const clipspaceNode = comfyApp?.clipspace_return_node;
                 const clipspaceImgs = clipspace?.imgs;
                 const lastSrcNorm =
                     typeof lastImgSrc === "string"
@@ -65,9 +67,9 @@ export function createLoadImagePreviewController({
                             return normalizeUrl(image.src) === lastSrcNorm;
                         }));
 
-                if (shouldClearClipspace) {
-                    window.ComfyApp.clipspace = null;
-                    window.ComfyApp.clipspace_return_node = null;
+                if (shouldClearClipspace && comfyApp) {
+                    comfyApp.clipspace = null;
+                    comfyApp.clipspace_return_node = null;
 
                     const dialog = window?.comfyAPI?.clipspace?.ClipspaceDialog;
                     if (dialog?.instance?.close) {

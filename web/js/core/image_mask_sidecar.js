@@ -9,7 +9,9 @@ async function srcToDataUrl(src) {
 }
 
 export async function saveMaskFromClipspaceToSidecar({ node, api, app }) {
-    const clipspace = window?.ComfyApp?.clipspace;
+    // 1.61 起只有 window.comfyAPI.app.ComfyApp，window.ComfyApp 已不存在。
+    const comfyApp = window?.comfyAPI?.app?.ComfyApp ?? window?.ComfyApp;
+    const clipspace = comfyApp?.clipspace;
     const imgs = clipspace?.imgs;
     if (!Array.isArray(imgs) || imgs.length === 0) {
         return;

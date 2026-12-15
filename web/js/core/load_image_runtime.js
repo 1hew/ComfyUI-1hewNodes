@@ -78,7 +78,8 @@ export function installLoadImageClipspacePatch({
     window.__comfy1hewLoadImageClipspacePatched = true;
 
     const install = () => {
-        const comfyApp = window?.ComfyApp;
+        // 1.61 起前端只挂 window.comfyAPI.app.ComfyApp，window.ComfyApp 已不存在。
+        const comfyApp = window?.comfyAPI?.app?.ComfyApp ?? window?.ComfyApp;
         if (!comfyApp) {
             return;
         }
@@ -95,7 +96,7 @@ export function installLoadImageClipspacePatch({
         comfyApp.pasteFromClipspace = function () {
             const result = originalPaste.apply(this, arguments);
             setTimeout(() => {
-                const node = window?.ComfyApp?.clipspace_return_node;
+                const node = comfyApp.clipspace_return_node;
                 if (node?.type !== "load_image") {
                     return;
                 }
