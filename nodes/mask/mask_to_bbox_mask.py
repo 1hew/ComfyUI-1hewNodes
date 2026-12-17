@@ -17,17 +17,17 @@ class MaskToBBoxMask(io.ComfyNode):
             category="1hewNodes/mask",
             inputs=[
                 io.Mask.Input("mask"),
-                io.Combo.Input(
-                    "output_mode",
-                    options=["merge", "separate"],
-                    default="merge",
-                ),
                 io.Float.Input("threshold", default=0.05, min=0.0, max=1.0, step=0.01),
                 io.Int.Input("min_area", default=1, min=1, max=100000000, step=1),
                 io.Combo.Input(
                     "sort_mode",
                     options=["top_to_bottom", "left_to_right", "area_desc"],
                     default="top_to_bottom",
+                ),
+                io.Combo.Input(
+                    "output_mode",
+                    options=["merge", "separate"],
+                    default="merge",
                 ),
                 io.Int.Input("divisible_by", default=8, min=1, max=1024, step=1),
             ],
@@ -40,10 +40,10 @@ class MaskToBBoxMask(io.ComfyNode):
     async def execute(
         cls,
         mask: torch.Tensor,
-        output_mode: str = "merge",
         threshold: float = 0.05,
         min_area: int = 1,
         sort_mode: str = "top_to_bottom",
+        output_mode: str = "merge",
         divisible_by: int = 8,
     ) -> io.NodeOutput:
         if not isinstance(mask, torch.Tensor):

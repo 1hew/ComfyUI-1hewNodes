@@ -7,10 +7,10 @@
 | 参数名称 | 入端选择 | 数据类型 | 默认值 | 取值范围 | 描述 |
 | -------- | -------- | -------- | ------ | -------- | ---- |
 | `mask` | - | MASK | - | - | 输入遮罩批次；二维输入会扩展到 `[B,H,W]` |
-| `output_mode` | - | COMBO | `merge` | `merge` / `separate` | `merge` 每张输入 mask 输出一个总 bbox；`separate` 每个连通区域输出一个 bbox mask |
 | `threshold` | - | FLOAT | `0.05` | 0-1 | 前景判定阈值；像素值大于该值才参与 bbox 计算 |
 | `min_area` | - | INT | `1` | 1-100000000 | 忽略像素数小于该值的连通区域，用于滤除噪点 |
 | `sort_mode` | - | COMBO | `top_to_bottom` | `top_to_bottom` / `left_to_right` / `area_desc` | `separate` 模式的输出顺序；`merge` 模式不受影响 |
+| `output_mode` | - | COMBO | `merge` | `merge` / `separate` | `merge` 每张输入 mask 输出一个总 bbox；`separate` 每个连通区域输出一个 bbox mask |
 | `divisible_by` | - | INT | `8` | 1-1024 | 将矩形宽高向外扩展到可被该值整除；只会扩大，不会缩小原前景区域 |
 
 ## 输出

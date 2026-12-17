@@ -7,10 +7,10 @@
 | Name | Port | Type | Default | Range | Description |
 | ---- | ---- | ---- | ------- | ----- | ----------- |
 | `mask` | - | MASK | - | - | Input mask batch; 2D inputs are expanded to `[B,H,W]`. |
-| `output_mode` | - | COMBO | `merge` | `merge` / `separate` | `merge` outputs one bbox per input mask; `separate` outputs one bbox mask per connected region. |
 | `threshold` | - | FLOAT | `0.05` | 0-1 | Foreground threshold; only pixels above this value contribute to bbox computation. |
 | `min_area` | - | INT | `1` | 1-100000000 | Ignores connected regions with fewer pixels than this value, useful for filtering noise. |
 | `sort_mode` | - | COMBO | `top_to_bottom` | `top_to_bottom` / `left_to_right` / `area_desc` | Output order in `separate` mode; `merge` ignores it. |
+| `output_mode` | - | COMBO | `merge` | `merge` / `separate` | `merge` outputs one bbox per input mask; `separate` outputs one bbox mask per connected region. |
 | `divisible_by` | - | INT | `8` | 1-1024 | Expands the rectangle width and height outward until they are divisible by this value; it never shrinks the original foreground area. |
 
 ## Outputs
