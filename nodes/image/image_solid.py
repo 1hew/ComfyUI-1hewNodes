@@ -5,6 +5,17 @@ import torch
 from PIL import ImageColor
 
 
+def _as_int(value, name: str) -> int:
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        pass
+    try:
+        return int(float(value))
+    except (TypeError, ValueError):
+        raise ValueError(f"{name} must be a number, got {value!r}") from None
+
+
 class ImageSolid(io.ComfyNode):
     @classmethod
     def define_schema(cls) -> io.Schema:
@@ -93,6 +104,9 @@ class ImageSolid(io.ComfyNode):
         images = []
         masks = []
 
+        alpha = float(alpha)
+        mask_opacity = float(mask_opacity)
+
         if get_image_size is not None:
             for ref_img in get_image_size:
                 h, w, _ = ref_img.shape
@@ -125,11 +139,12 @@ class ImageSolid(io.ComfyNode):
                 img_w = int(dims[0])
                 img_h = int(dims[1])
             else:
-                img_w = width
-                img_h = height
-            if divisible_by > 1:
-                img_w = math.ceil(img_w / divisible_by) * divisible_by
-                img_h = math.ceil(img_h / divisible_by) * divisible_by
+                img_w = _as_int(width, "width")
+                img_h = _as_int(height, "height")
+            step = _as_int(divisible_by, "divisible_by")
+            if step > 1:
+                img_w = math.ceil(img_w / step) * step
+                img_h = math.ceil(img_h / step) * step
 
             rgb = cls.parse_color(color)
             r = float(rgb[0])

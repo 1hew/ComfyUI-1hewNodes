@@ -42,3 +42,4 @@
 
 - Mask is full ones scaled by `mask_opacity` and matches the image size.
 - Color values are applied in channels-last layout and clamped to `[0,1]`.
+- Numeric inputs can be linked to other nodes: digit strings such as `"1024"` are coerced to numbers, and values that fail to convert raise an error naming the input.
