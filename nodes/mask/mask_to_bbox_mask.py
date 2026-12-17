@@ -5,6 +5,8 @@ import torch
 from comfy_api.latest import io
 from skimage.measure import label, regionprops
 
+from ._region_sort import sort_regions
+
 
 class MaskToBBoxMask(io.ComfyNode):
     @classmethod
@@ -20,6 +22,13 @@ class MaskToBBoxMask(io.ComfyNode):
                     options=["merge", "separate"],
                     default="merge",
                 ),
+                io.Float.Input("threshold", default=0.05, min=0.0, max=1.0, step=0.01),
+                io.Int.Input("min_area", default=1, min=1, max=100000000, step=1),
+                io.Combo.Input(
+                    "sort_mode",
+                    options=["top_to_bottom", "left_to_right", "area_desc"],
+                    default="top_to_bottom",
+                ),
                 io.Int.Input("divisible_by", default=8, min=1, max=1024, step=1),
             ],
             outputs=[
@@ -32,6 +41,9 @@ class MaskToBBoxMask(io.ComfyNode):
         cls,
         mask: torch.Tensor,
         output_mode: str = "merge",
+        threshold: float = 0.05,
+        min_area: int = 1,
+        sort_mode: str = "top_to_bottom",
         divisible_by: int = 8,
     ) -> io.NodeOutput:
         if not isinstance(mask, torch.Tensor):
@@ -44,6 +56,8 @@ class MaskToBBoxMask(io.ComfyNode):
             return io.NodeOutput(empty)
 
         mode = str(output_mode).strip().lower()
+        threshold_value = max(0.0, min(1.0, float(threshold)))
+        min_area_value = max(1, int(min_area))
         divisible_value = max(1, int(divisible_by))
 
         output_masks: list[torch.Tensor] = []
@@ -51,6 +65,9 @@ class MaskToBBoxMask(io.ComfyNode):
             boxes = cls._boxes_for_mask(
                 masks[idx],
                 output_mode=mode,
+                threshold=threshold_value,
+                min_area=min_area_value,
+                sort_mode=sort_mode,
                 divisible_by=divisible_value,
             )
             if mode == "separate":
@@ -85,29 +102,27 @@ class MaskToBBoxMask(io.ComfyNode):
         mask_2d: torch.Tensor,
         *,
         output_mode: str,
+        threshold: float,
+        min_area: int,
+        sort_mode: str,
         divisible_by: int,
     ) -> list[tuple[int, int, int, int]]:
         mask_np = mask_2d.detach().cpu().numpy().astype(np.float32)
-        binary = np.clip(mask_np, 0.0, 1.0) > 0.0
+        binary = np.clip(mask_np, 0.0, 1.0) > float(threshold)
         if not np.any(binary):
             return []
 
         height = int(mask_np.shape[0])
         width = int(mask_np.shape[1])
         labeled = label(binary, connectivity=2)
-        regions = list(regionprops(labeled))
+        regions = [
+            region for region in regionprops(labeled) if int(region.area) >= int(min_area)
+        ]
         if not regions:
             return []
 
         if output_mode == "separate":
-            regions = sorted(
-                regions,
-                key=lambda region: (
-                    float(region.centroid[0]),
-                    float(region.centroid[1]),
-                    -int(region.area),
-                ),
-            )
+            regions = sort_regions(regions, sort_mode)
             return [
                 cls._expand_box_to_multiple(
                     cls._region_to_box(region),
