@@ -656,6 +656,7 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Image Rotate with Mask | 高级图像旋转，支持遮罩集成、多种填充模式和遮罩中心旋转选项 |
 | Image Edit Stitch | 图像拼接与缝合，支持多种拼接模式 |
 | Image Main Stitch | 主画面拼接，支持动态 `image_2..image_N` 与方向/尺寸匹配/间距/填充 |
+| Image Smart Stitch | 原尺寸智能拼接，支持动态 `image_2..image_N`，按图片实际宽高与目标画幅自动选择行列排布（比例表与 Gemini 一致），可配对齐、间距、背景色与可选重排 |
 | Image Add Label | 为图像添加文本标签，并在 RGBA 输入时自动保留 alpha |
 | Image Plot | 图像绘制和可视化工具，输入含 alpha 时自动保留 RGBA |
 | Image Stroke by Mask | 对遮罩区域应用描边效果，支持自定义宽度和颜色 |

@@ -656,6 +656,7 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Image Rotate with Mask | Advanced image rotation with mask integration, multiple fill modes, and mask center rotation options |
 | Image Edit Stitch | Image stitching and merging with multiple stitching modes |
 | Image Main Stitch | Main-image stitcher supporting dynamic `image_2..image_N`, direction, size matching, spacing, and padding |
+| Image Smart Stitch | Size-preserving smart stitcher for dynamic `image_2..image_N` inputs that picks the best row/column layout from actual image sizes and a target aspect ratio (same ratio table as the Gemini nodes), with alignment, spacing, background color, and optional reordering |
 | Image Add Label | Add text labels to images with automatic alpha preservation for RGBA inputs |
 | Image Plot | Image plotting and visualization tools with automatic RGBA preservation for alpha inputs |
 | Image Stroke by Mask | Apply stroke effects to mask regions with customizable width and color |
