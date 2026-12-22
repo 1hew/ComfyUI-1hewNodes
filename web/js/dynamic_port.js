@@ -161,22 +161,101 @@ app.registerExtension({
         // 1.6x 里 input.link 是按槽位索引反查的派生 getter：splice 之后再用
         // inputs[i].link 推导，拿到的就是 target_slot === i 的那条 link，回写等于
         // no-op，槽对象移动而连线留在旧索引。这里按“槽对象 → linkId”快照后回写。
+        // target_slot 是 LinkStore 校验过的 setter：目标槽位仍被占用时会被拒绝
+        // （occupied-target），因此先迁向空闲槽位，交换环借空闲同类型槽位腾挪。
+        function snapshotInputLinks(node) {
+            const snapshot = new Map();
+            const inputs = node.inputs || [];
+            for (let index = 0; index < inputs.length; index++) {
+                const slot = inputs[index];
+                const id = slot?.link;
+                if (id == null) continue;
+                const link = getGraphLink(node, id);
+                if (!link) continue;
+                snapshot.set(slot, {
+                    id,
+                    link,
+                    oldSlot: index,
+                    type: slot?.type,
+                });
+            }
+            return snapshot;
+        }
+
+        function rewriteInputLinkSlots(node, snapshot) {
+            if (!snapshot || snapshot.size === 0) return;
+            const inputs = node.inputs || [];
+            const updates = [];
+            for (let i = 0; i < inputs.length; i++) {
+                const entry = snapshot.get(inputs[i]);
+                if (!entry) continue;
+                if (entry.oldSlot === i) continue;
+                updates.push({
+                    link: entry.link,
+                    oldSlot: entry.oldSlot,
+                    newSlot: i,
+                    type: entry.type,
+                });
+            }
+            if (!updates.length) return;
+            const occupied = new Set();
+            for (const entry of snapshot.values()) occupied.add(entry.oldSlot);
+            let guard = 0;
+            while (updates.length && guard < 1000) {
+                guard += 1;
+                const idx = updates.findIndex((update) => !occupied.has(update.newSlot));
+                if (idx >= 0) {
+                    const update = updates.splice(idx, 1)[0];
+                    occupied.delete(update.oldSlot);
+                    occupied.add(update.newSlot);
+                    update.link.target_slot = update.newSlot;
+                    if (update.link.target_slot !== update.newSlot) {
+                        console.error(
+                            "[1hewNodes.DynamicPorts] failed to move link",
+                            update.link.id,
+                            update.oldSlot,
+                            "->",
+                            update.newSlot,
+                        );
+                    }
+                    continue;
+                }
+                const pending = updates[0];
+                let temp = -1;
+                for (let i = 0; i < inputs.length; i++) {
+                    if (occupied.has(i)) continue;
+                    if (updates.some((other) => other.newSlot === i)) continue;
+                    const slotType = inputs[i]?.type;
+                    if (slotType === pending.type || slotType === "*" || pending.type === "*") {
+                        temp = i;
+                        break;
+                    }
+                }
+                if (temp < 0) {
+                    console.error("[1hewNodes.DynamicPorts] unable to resolve link slot permutation");
+                    break;
+                }
+                occupied.delete(pending.oldSlot);
+                occupied.add(temp);
+                pending.link.target_slot = temp;
+                if (pending.link.target_slot !== temp) {
+                    console.error(
+                        "[1hewNodes.DynamicPorts] failed to move link to temporary slot",
+                        pending.link.id,
+                    );
+                    break;
+                }
+                pending.oldSlot = temp;
+            }
+        }
+
         function moveInputToEnd(node, index) {
             const inputs = node.inputs || [];
             if (index < 0 || index >= inputs.length - 1) return;
-            const snapshot = new Map();
-            for (const slot of inputs) {
-                const id = slot?.link;
-                if (id != null) snapshot.set(slot, id);
-            }
+            const snapshot = snapshotInputLinks(node);
             const [moved] = inputs.splice(index, 1);
             inputs.push(moved);
-            for (let i = 0; i < inputs.length; i++) {
-                const linkId = snapshot.get(inputs[i]);
-                if (linkId == null) continue;
-                const link = getGraphLink(node, linkId);
-                if (link && link.target_slot !== i) link.target_slot = i;
-            }
+            rewriteInputLinkSlots(node, snapshot);
         }
 
         // 动态端口总是追加到末尾，因此每次变动后都把 trailing 锚点重新压回最后。
