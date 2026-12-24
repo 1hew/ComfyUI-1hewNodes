@@ -22,6 +22,9 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 ## 📜 Changelog
 
 **v4.8.0**
+- feat(mask): Add `Mask Placeable Surface` (`nodes/mask/mask_placeable_surface.py`, node id `1hew_MaskPlaceableSurface`) — uses core MoGe surface normals (recommended MoGe-3 ViT-L, MoGe-2 compatible) to find upward-facing surfaces, connects `wevisone_clip` (core `CLIPLoader`, default `stable_diffusion` type) for one comma-separated multi-category `segmentation` query, binarizes the returned alpha mattes and intersects them with the up-normal map via `up_threshold`; assembly, dedupe, hole filling, polygon and preview logic live in `utils/_placeable_surface.py`, outputting `mask` / `region_mask` / `preview` / `count` / `regions`.
+- test: Cover the node's schema contract and guards, WeVisOne query joining, nested/flat `boxes` pairing, alpha thresholding, malformed output fallbacks, torch/4D masks, the `up_threshold` intersection floor, sliver removal, dedupe, ordering and hole filling rules, MoGe-3 `refine_steps=0` compatibility, fake-backend batch execution and the xformers attention switch/restore.
+- docs: Add bilingual docs for `Mask Placeable Surface`, and update the README node tables and changelogs.
 - feat(io): Load Image / Load Text / Load Video / Load Video to Image / Load PS / Get File Count now read `.zip` archives as read-only folders (including `archive.zip::member` references); the front-end upload/drop paths accept `.zip`, with ZIP member filtering, path-traversal/symlink/encrypted-member guards, filename-encoding recovery, on-demand extraction cache and read limits, plus a new `file_index` input on Load PS for selecting PSD/PSB files inside an archive.
 - feat(io): Add `Save Zip` — packages files or folders inside ComfyUI's output directory into a zip using output-relative member paths, with multi-line `source_path` (connect Save nodes' `file_path` directly), auto-increment naming, compression level, hidden/system-junk filtering, an output-directory path allowlist, target self-exclusion, and atomic writes; includes bilingual `1hew_SaveZip` docs and dedicated tests.
 - feat(io): Add standalone `Load Zip` (`1hew_LoadZip`) — upload or drop a `.zip` and read typed content into lists: `image` / `mask` lists (sidecar `_mask.png` / `.mask.png` converted to MASK, plus alpha; each image keeps its original size), `video` / `audio` lists, `text` / `json` lists and a relative `filename` list, with hidden/system-junk filtering, path-traversal/symlink/encrypted-member guards, conflict handling, size/member limits, cached atomic extraction and archive-fingerprint change tracking; includes bilingual `1hew_LoadZip` docs and dedicated tests.
@@ -739,6 +742,7 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Mask Repeat | Batch repeat masks with optional inversion support |
 | Mask Alpha Clean | Clean mask alpha noise and tiny islands with strength presets and optional detection-only output |
 | Mask Levels | Apply a levels adjustment to a grayscale mask, remapping the range via black/white points with inversion and binary fallback |
+| Mask Placeable Surface | Extract upward-facing placeable surface masks (tabletops, shelves, chair seats, floors, etc.) with MoGe normals and one multi-category WeVisOne-VL text segmentation query, returning a union mask, per-region masks and a numbered preview |
 
 ### 🔍 Detection Nodes
 | Node Name | Description |

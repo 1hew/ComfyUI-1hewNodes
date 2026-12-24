@@ -22,6 +22,9 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 ## 📜 更新日志
 
 **v4.8.0**
+- feat(mask)：新增 `Mask Placeable Surface`（`nodes/mask/mask_placeable_surface.py`，节点 ID `1hew_MaskPlaceableSurface`）——用核心 MoGe 法线找朝上表面（推荐 MoGe-3 ViT-L，兼容 MoGe-2），接 `wevisone_clip`（核心 `CLIPLoader`，type 保持 `stable_diffusion`）做单次逗号多类 `segmentation`，把返回的 alpha matte 二值化后用 `up_threshold` 与朝上法线求交；组装、去重、补洞、多边形与预览逻辑放在 `utils/_placeable_surface.py`，输出 `mask` / `region_mask` / `preview` / `count` / `regions`。
+- test：覆盖节点 schema 契约与守卫、WeVisOne query 拼接、嵌套/扁平 `boxes` 对齐、alpha 阈值、畸形输出兜底、torch/4D 掩码、`up_threshold` 求交阈值、细长碎片、去重、排序与补洞规则、MoGe-3 `refine_steps=0` 兼容、假后端批量执行与 xformers 注意力切换恢复。
+- docs：新增 `Mask Placeable Surface` 中英文文档，并同步 README 节点表与更新日志。
 - feat(io)：Load Image / Load Text / Load Video / Load Video to Image / Load PS / Get File Count 支持将 `.zip` 当作只读目录读取（包括 `archive.zip::member` 引用）；前端上传/拖拽支持 `.zip`，自行实现 ZIP 成员过滤、路径穿越/符号链接/加密成员防护、编码恢复、按需解压缓存与读取限额，并为 Load PS 新增 `file_index` 选择压缩包内 PSD/PSB。
 - feat(io)：新增 `Save Zip`——将 ComfyUI output 目录内的文件或目录按 output 相对成员路径打包为 zip，支持多行 `source_path`（可直接连接 Save 节点的 `file_path`）、自动编号、压缩级别、隐藏/系统垃圾文件过滤、output 路径白名单、排除目标自身与原子写入；补充 `1hew_SaveZip` 中英文文档与专项测试。
 - feat(io)：新增独立 `Load Zip`（`1hew_LoadZip`）——上传或拖入 `.zip`，按类型以列表形式读取：`image` / `mask` 列表（`_mask.png` / `.mask.png` 伴生遮罩转为 MASK，并合并图片 alpha，每张图保留原始尺寸）、`video` / `audio` 列表、`text` / `json` 列表与相对路径 `filename` 列表，包含隐藏/系统垃圾文件过滤、路径穿越/符号链接/加密成员防护、冲突处理、大小/成员上限、缓存原子解压与压缩包指纹变更判断；补充 `1hew_LoadZip` 中英文文档与专项测试。
@@ -739,6 +742,7 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Mask Repeat | 批量重复遮罩，支持反转功能 |
 | Mask Alpha Clean | 清理遮罩 alpha 噪点与小孤岛，支持强度预设与仅检测模式 |
 | Mask Levels | 对灰度遮罩做色阶（Levels）调整，按 black_point/white_point 重映射灰度区间，支持反相与二值退化 |
+| Mask Placeable Surface | 结合 MoGe 法与 WeVisOne-VL 单次多类文本分割提取朝上可放置表面的遮罩（桌面、隔板、椅座、地面等），输出合并遮罩、逐块表面遮罩与编号预览 |
 
 ### 🔍 检测节点
 | 节点名称 | 功能描述 |
