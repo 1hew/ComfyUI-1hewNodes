@@ -896,7 +896,7 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Load Video | Select a video from a file or folder and apply trimming/FPS settings during decoding |
 | Load Video to Image | Decode a video into an image batch, audio, fps, and frame count |
 | Load Zip | Upload or drop a `.zip` and read typed content as lists: `image` / `mask` lists preserving each image's size with `_mask.png` / `.mask.png` sidecar masks, `video` / `audio` lists, `text` / `json` lists, and a relative-path `filename` list; safe filtering, limits and cached extraction |
-| Save Audio | Save an AUDIO object as FLAC/WAV/MP3/Opus (default mp3) with output/temp routing, optional metadata, batch splitting, empty-input pass-through, and an in-node audio player preview |
+| Save Audio | Save an AUDIO object as FLAC/WAV/MP3/Opus (default mp3) with output/temp routing, optional metadata, batch splitting, empty-input pass-through, and an in-node list of audio players |
 | Save Image | Save image batches to output/temp and return absolute saved file paths |
 | Save SVG | Save the ComfyUI `SVG` type as-is, expand internal `<use>` references and convert `<image href>` to `xlink:href` — so Gemini SVGs open in Illustrator with real text, groups and the original background bitmap instead of empty layers — plus output/temp routing, auto-increment naming, and prompt/workflow metadata |
 | Save Text | Save wildcard text, dict, list or scalar input as `txt` / `csv` / `md` / `json` (UTF-8) with auto-increment naming, metadata, and preview-only mode |

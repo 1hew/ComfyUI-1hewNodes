@@ -896,7 +896,7 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Load Video | 从文件/目录选择视频并输出 VIDEO 对象，解码阶段应用裁切与 FPS 设置 |
 | Load Video to Image | 将视频解码为图像帧批次、音频、fps 与帧数信息 |
 | Load Zip | 上传或拖入 `.zip`，按类型以列表输出：`image` / `mask` 列表（每张图保留原始尺寸，支持 `_mask.png` / `.mask.png` 伴生遮罩）、`video` / `audio` 列表、`text` / `json` 列表与相对路径 `filename` 列表；支持过滤、资源上限与缓存解压 |
-| Save Audio | 将 AUDIO 保存为 FLAC/WAV/MP3/Opus（默认 mp3），支持输出/临时目录、元数据写入、批量拆分、空输入直通与节点内播放器预览 |
+| Save Audio | 将 AUDIO 保存为 FLAC/WAV/MP3/Opus（默认 mp3），支持输出/临时目录、元数据写入、批量拆分、空输入直通与节点内播放器列表预览 |
 | Save Image | 保存图像批次到输出/临时目录，并输出保存后的绝对路径 |
 | Save SVG | 原样保存 ComfyUI 的 `SVG` 类型，展开 `<use>` 引用并把 `<image href>` 改为 `xlink:href`——让 Gemini SVG 在 Illustrator 中正常打开且文字、分组与原始背景位图都在；支持输出/临时目录、自动编号与 prompt/workflow 元数据 |
 | Save Text | 将文本/字典/列表/数字等通配输入保存为 `txt` / `csv` / `md` / `json`（固定 UTF-8），支持自动编号、元数据与仅预览模式 |

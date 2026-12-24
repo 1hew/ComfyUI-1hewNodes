@@ -179,6 +179,11 @@ class SaveAudioOptionalInputTests(unittest.TestCase):
         )
         for path in paths:
             self.assertTrue(Path(path).is_file())
+        self.assertEqual(len(result.ui[1]), 3)
+        self.assertEqual(
+            [entry[0] for entry in result.ui[1]],
+            ["test.wav", "test_001.wav", "test_002.wav"],
+        )
 
     def test_auto_increment_uses_counter(self):
         result = self.save(_audio(torch.zeros(1, 1, 441)), auto_increment=True)

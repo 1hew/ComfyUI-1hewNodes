@@ -9,6 +9,7 @@ const AUDIO_WIDGET_NAME = "audio_preview";
 // type keeps this DOM element mounted in both the legacy canvas and Nodes 2.0.
 const AUDIO_WIDGET_TYPE = "1hewAudioPreview";
 const PLAYER_HEIGHT = 58;
+const PLAYER_GAP = 6;
 const PLAYER_MIN_WIDTH = 180;
 
 function buildAudioUrl(entry) {
@@ -49,17 +50,26 @@ function extractAudioEntries(message) {
     return null;
 }
 
-function firstAudioEntry(entries) {
+function buildAudioUrls(entries) {
     if (!Array.isArray(entries)) {
-        return null;
+        return [];
     }
-    return entries.find(
-        (entry) =>
-            entry
-            && typeof entry === "object"
-            && typeof entry.filename === "string"
-            && entry.filename.length > 0,
-    ) ?? null;
+    const urls = [];
+    for (const entry of entries) {
+        if (
+            !entry
+            || typeof entry !== "object"
+            || typeof entry.filename !== "string"
+            || !entry.filename.length
+        ) {
+            continue;
+        }
+        const url = buildAudioUrl(entry);
+        if (url) {
+            urls.push(url);
+        }
+    }
+    return urls;
 }
 
 function syncWidgetWidth(node) {
@@ -73,7 +83,14 @@ function syncWidgetWidth(node) {
     widget.width = width;
 }
 
-function resizeNodeForPlayer(node, hasAudio) {
+function playerListHeight(count) {
+    if (count <= 0) {
+        return 0;
+    }
+    return count * PLAYER_HEIGHT + (count - 1) * PLAYER_GAP;
+}
+
+function resizeNodeForPlayers(node, hasAudio) {
     // Nodes 2.0 measures the DOM and resizes the node itself; calling setSize()
     // there fights the ResizeObserver and can cause a grow/shrink loop.
     if (typeof LiteGraph !== "undefined" && LiteGraph.vueNodesMode) {
@@ -87,7 +104,7 @@ function resizeNodeForPlayer(node, hasAudio) {
         if (!Number.isFinite(nextHeight)) {
             return;
         }
-        // Grow to fit the player when audio exists; only shrink back when the
+        // Grow to fit players when audio exists; only shrink back when the
         // node was still at its computed height (the user did not resize it).
         if (hasAudio && nextHeight > currentHeight + 0.5) {
             node.setSize([width, nextHeight]);
@@ -97,69 +114,28 @@ function resizeNodeForPlayer(node, hasAudio) {
     } catch {}
 }
 
-function setPlayerSource(node, url) {
-    const audioEl = node?._comfy1hewAudioEl;
-    const container = node?._comfy1hewAudioContainer;
-    if (!audioEl || !container) {
-        return;
-    }
-
-    const hasAudio = Boolean(url);
-    node._comfy1hewAudioUrl = hasAudio ? url : "";
-
-    if (hasAudio) {
-        if (audioEl.getAttribute("src") !== url) {
-            audioEl.src = url;
+function clearPlayerElements(node) {
+    const players = node?._comfy1hewAudioEls;
+    if (Array.isArray(players)) {
+        for (const audioEl of players) {
+            try {
+                audioEl.pause();
+            } catch {}
+            audioEl.removeAttribute("src");
+            try {
+                audioEl.load();
+            } catch {}
         }
-        container.style.display = "flex";
-        audioEl.style.display = "block";
-    } else {
-        try {
-            audioEl.pause();
-        } catch {}
-        audioEl.removeAttribute("src");
-        try {
-            audioEl.load();
-        } catch {}
-        container.style.display = "none";
-        audioEl.style.display = "none";
     }
-
-    const widget = node._comfy1hewAudioWidget;
-    if (widget) {
-        widget.computeSize = (width) => [width, hasAudio ? PLAYER_HEIGHT : 0];
-        widget.value = node._comfy1hewAudioUrl;
+    const container = node?._comfy1hewAudioContainer;
+    if (container) {
+        container.replaceChildren();
     }
-
-    syncWidgetWidth(node);
-    resizeNodeForPlayer(node, hasAudio);
-    node.graph?.setDirtyCanvas?.(true, true);
-    app.graph?.setDirtyCanvas?.(true, true);
+    node._comfy1hewAudioEls = [];
+    node._comfy1hewAudioEl = null;
 }
 
-function ensureAudioPlayer(node) {
-    if (!node) {
-        return null;
-    }
-    if (node._comfy1hewAudioEl) {
-        return node._comfy1hewAudioEl;
-    }
-    if (typeof node.addDOMWidget !== "function") {
-        return null;
-    }
-
-    const container = document.createElement("div");
-    container.className = "comfy-1hew-save-audio-container";
-    Object.assign(container.style, {
-        display: "none",
-        alignItems: "center",
-        width: "100%",
-        minWidth: `${PLAYER_MIN_WIDTH}px`,
-        height: `${PLAYER_HEIGHT}px`,
-        padding: "0 10px",
-        boxSizing: "border-box",
-    });
-
+function createPlayerElement(node) {
     const audioEl = document.createElement("audio");
     audioEl.controls = true;
     audioEl.preload = "metadata";
@@ -170,8 +146,79 @@ function ensureAudioPlayer(node) {
         minWidth: "0",
         height: `${PLAYER_HEIGHT}px`,
         margin: "0",
+        flex: "0 0 auto",
     });
-    container.appendChild(audioEl);
+    return audioEl;
+}
+
+function setPlayerSources(node, urls) {
+    const container = node?._comfy1hewAudioContainer;
+    if (!container) {
+        return;
+    }
+
+    const list = Array.isArray(urls) ? urls.filter(Boolean) : [];
+    const key = list.join("\n");
+    if (node._comfy1hewAudioUrlsKey === key) {
+        return;
+    }
+    node._comfy1hewAudioUrlsKey = key;
+
+    clearPlayerElements(node);
+
+    const hasAudio = list.length > 0;
+    node._comfy1hewAudioUrl = hasAudio ? list[0] : "";
+
+    if (hasAudio) {
+        container.style.display = "flex";
+        for (const url of list) {
+            const audioEl = createPlayerElement(node);
+            audioEl.src = url;
+            container.appendChild(audioEl);
+            node._comfy1hewAudioEls.push(audioEl);
+        }
+        node._comfy1hewAudioEl = node._comfy1hewAudioEls[0] ?? null;
+    } else {
+        container.style.display = "none";
+    }
+
+    const widget = node._comfy1hewAudioWidget;
+    if (widget) {
+        widget.computeSize = (width) => [
+            width,
+            playerListHeight(list.length),
+        ];
+        widget.value = node._comfy1hewAudioUrl;
+    }
+
+    syncWidgetWidth(node);
+    resizeNodeForPlayers(node, hasAudio);
+    node.graph?.setDirtyCanvas?.(true, true);
+    app.graph?.setDirtyCanvas?.(true, true);
+}
+
+function ensureAudioPlayer(node) {
+    if (!node) {
+        return null;
+    }
+    if (node._comfy1hewAudioContainer) {
+        return node._comfy1hewAudioContainer;
+    }
+    if (typeof node.addDOMWidget !== "function") {
+        return null;
+    }
+
+    const container = document.createElement("div");
+    container.className = "comfy-1hew-save-audio-container";
+    Object.assign(container.style, {
+        display: "none",
+        flexDirection: "column",
+        gap: `${PLAYER_GAP}px`,
+        width: "100%",
+        minWidth: `${PLAYER_MIN_WIDTH}px`,
+        padding: "0",
+        boxSizing: "border-box",
+    });
 
     const widget = node.addDOMWidget(
         AUDIO_WIDGET_NAME,
@@ -196,12 +243,14 @@ function ensureAudioPlayer(node) {
     widget.computeSize = (width) => [width, 0];
     widget.width = Number(node.size?.[0]) || 0;
 
-    node._comfy1hewAudioEl = audioEl;
     node._comfy1hewAudioContainer = container;
+    node._comfy1hewAudioEls = [];
+    node._comfy1hewAudioEl = null;
     node._comfy1hewAudioWidget = widget;
     node._comfy1hewAudioUrl = "";
+    node._comfy1hewAudioUrlsKey = "";
     syncWidgetWidth(node);
-    return audioEl;
+    return container;
 }
 
 app.registerExtension({
@@ -240,8 +289,7 @@ app.registerExtension({
             ensureAudioPlayer(this);
             const entries = extractAudioEntries(message);
             if (entries !== null) {
-                const entry = firstAudioEntry(entries);
-                setPlayerSource(this, entry ? buildAudioUrl(entry) : "");
+                setPlayerSources(this, buildAudioUrls(entries));
             }
             return result;
         };

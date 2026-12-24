@@ -26,7 +26,7 @@
 - Channels: mono and stereo are supported; more channels raise a clear error instead of writing a broken file.
 - Sample rates: flac / wav keep the source rate; mp3 / opus snap to the nearest encoder-supported rate and resample.
 - Metadata: optionally writes prompt/workflow into the container metadata; skipped automatically when ComfyUI runs with `--disable-metadata`.
-- In-node player: a frontend extension embeds an audio player in the node and points it at the freshly saved file (`/view?filename=...&type=output`) after each run, so results can be auditioned immediately. The player keeps its own DOM container, so it stays full-width on both the classic canvas and Nodes 2.0, and it hides itself when no audio was produced.
+- In-node player: a frontend extension embeds a list of audio players in the node and, after each run, points them at every saved audio file in order (`/view?filename=...&type=output`) so results can be auditioned immediately. This covers both a batch and each item produced by mapping an AUDIO list. The player list keeps its own DOM container, so it stays full-width on both the classic canvas and Nodes 2.0, and it clears old players and hides itself when no audio was produced.
 - UI payload: also returns `SavedAudios` (falling back to `PreviewAudio` on older builds) so the frontend can read the filename, subfolder, and folder type.
 
 ## Typical Usage
