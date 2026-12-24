@@ -136,6 +136,20 @@ def _rewind(source) -> None:
         pass
 
 
+def _copy_alpha_mode_metadata(src_stream, dst_stream) -> None:
+    try:
+        src_meta = getattr(src_stream, "metadata", None) or {}
+        dst_meta = getattr(dst_stream, "metadata", None)
+        if dst_meta is None:
+            return
+        for key, value in src_meta.items():
+            if str(key).lower().lstrip("_") == "alpha_mode":
+                dst_meta[key] = value
+                return
+    except Exception:
+        pass
+
+
 def _add_stream_from_template(container, template):
     """Copy a source stream into a new container without re-encoding it.
 
@@ -146,10 +160,13 @@ def _add_stream_from_template(container, template):
     add_from_template = getattr(container, "add_stream_from_template", None)
     if add_from_template is not None:
         try:
-            return add_from_template(template=template, opaque=True)
+            out_stream = add_from_template(template=template, opaque=True)
         except TypeError:
-            return add_from_template(template=template)
-    return container.add_stream(template=template)
+            out_stream = add_from_template(template=template)
+    else:
+        out_stream = container.add_stream(template=template)
+    _copy_alpha_mode_metadata(template, out_stream)
+    return out_stream
 
 
 def _source_extension(path) -> str:
@@ -407,9 +424,11 @@ class SaveVideo(io.ComfyNode):
             except Exception:
                 pass
 
+        output_suffix = os.path.splitext(path)[1].lower()
         await cls._remux_metadata(
             input_path=path,
             metadata_comment=metadata_comment,
+            force_alpha_mode=bool(has_alpha and output_suffix == ".webm"),
         )
 
         if has_alpha and preview_path != path:
@@ -426,25 +445,28 @@ class SaveVideo(io.ComfyNode):
 
         file_path = os.path.abspath(path)
 
-        return io.NodeOutput(
-            file_path,
-            ui=ui.PreviewVideo(
-                [
-                    ui.SavedResult(
-                        preview_file,
-                        preview_subfolder,
-                        io.FolderType.temp if has_alpha else output_type,
-                    )
-                ]
-            )
+        preview = ui.SavedResult(
+            preview_file,
+            preview_subfolder,
+            io.FolderType.temp if has_alpha else output_type,
         )
+        if isinstance(preview, dict):
+            # The custom "video" list lets the frontend render every preview
+            # when ComfyUI maps this node over a VIDEO list; the built-in
+            # PreviewVideo "images" payload only mounts images[0].
+            preview["path"] = file_path
+            preview["has_alpha"] = bool(has_alpha)
+        return io.NodeOutput(file_path, ui={"video": [preview]})
 
     @staticmethod
     async def _remux_metadata(
         input_path: str,
         metadata_comment: Optional[str],
+        force_alpha_mode: bool = False,
     ):
         if not os.path.isfile(input_path):
+            return
+        if not metadata_comment and not force_alpha_mode:
             return
 
         base, ext = os.path.splitext(input_path)
@@ -455,7 +477,15 @@ class SaveVideo(io.ComfyNode):
                 with av.open(tmp_path, "w") as out:
                     stream_map = {}
                     for s in inp.streams:
-                        stream_map[s.index] = _add_stream_from_template(out, s)
+                        out_stream = _add_stream_from_template(out, s)
+                        if force_alpha_mode and s.type == "video":
+                            meta = getattr(out_stream, "metadata", None)
+                            if meta is not None and not any(
+                                str(key).lower().lstrip("_") == "alpha_mode"
+                                for key in meta
+                            ):
+                                meta["alpha_mode"] = "1"
+                        stream_map[s.index] = out_stream
 
                     if metadata_comment:
                         out.metadata["comment"] = metadata_comment
@@ -496,7 +526,16 @@ class SaveVideo(io.ComfyNode):
                             "yuva", "rgba", "argb", "abgr", "bgra",
                             "gbrap", "ya8", "ya16", "ayuv",
                         ]
-                        return any(fmt in probe for fmt in alpha_formats)
+                        if any(fmt in probe for fmt in alpha_formats):
+                            return True
+                        stream_meta = getattr(stream, "metadata", None) or {}
+                        for key, value in stream_meta.items():
+                            if (
+                                str(key).lower().lstrip("_") == "alpha_mode"
+                                and str(value).strip().lower() in {"1", "true", "yes"}
+                            ):
+                                return True
+                        return False
                 finally:
                     _rewind(source)
             return await asyncio.to_thread(_check)

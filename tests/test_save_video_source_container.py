@@ -94,7 +94,11 @@ def _load_node(directory):
     )
     ui = types.SimpleNamespace(
         PreviewVideo=lambda values: values,
-        SavedResult=lambda *values: values,
+        SavedResult=lambda filename, subfolder, folder_type: {
+            "filename": filename,
+            "subfolder": subfolder,
+            "type": folder_type,
+        },
     )
     latest = types.ModuleType("comfy_api.latest")
     latest.io = io_module
@@ -223,6 +227,24 @@ def test_webm_source_is_saved_with_webm_extension(tmp_path):
     assert video.saved and video.saved[0][0].endswith(".webm")
 
 
+def _write_alpha_video(path):
+    """Encode a tiny MOV with a real alpha channel for preview tests."""
+    with av.open(path, "w") as out:
+        stream = out.add_stream("qtrle")
+        stream.width = 16
+        stream.height = 16
+        stream.pix_fmt = "argb"
+        stream.rate = 10
+        frame = av.VideoFrame.from_ndarray(
+            np.zeros((16, 16, 4), dtype=np.uint8),
+            format="rgba",
+        ).reformat(format="argb")
+        for packet in stream.encode(frame):
+            out.mux(packet)
+        for packet in stream.encode(None):
+            out.mux(packet)
+
+
 def test_mp4_source_keeps_mp4_extension(tmp_path):
     _write_video(tmp_path / "source.mp4", "libx264")
     module = _load_node(str(tmp_path))
@@ -239,6 +261,103 @@ def test_mp4_source_keeps_mp4_extension(tmp_path):
     )
 
     assert result.values[0].endswith(".mp4")
+
+
+def test_preview_payload_is_a_video_list(tmp_path):
+    _write_video(tmp_path / "source.webm", "libvpx", "webm")
+    module = _load_node(str(tmp_path))
+
+    first = asyncio.run(
+        module.SaveVideo.execute(
+            video=_FileVideo(tmp_path / "source.webm"),
+            filename="video/first",
+            auto_increment=True,
+            save_output=True,
+            save_metadata=False,
+        )
+    )
+    second = asyncio.run(
+        module.SaveVideo.execute(
+            video=_FileVideo(tmp_path / "source.webm"),
+            filename="video/second",
+            auto_increment=True,
+            save_output=True,
+            save_metadata=False,
+        )
+    )
+
+    entry = first.ui["video"][0]
+    assert entry["filename"] == os.path.basename(first.values[0])
+    assert entry["type"] == "output"
+    assert entry["path"] == first.values[0]
+    assert entry["has_alpha"] is False
+
+    merged = {}
+    for result in (first, second):
+        for key, entries in result.ui.items():
+            merged.setdefault(key, []).extend(entries)
+    assert [item["path"] for item in merged["video"]] == [
+        first.values[0],
+        second.values[0],
+    ]
+
+
+def test_alpha_preview_payload_marks_alpha_and_uses_temp_preview(tmp_path):
+    _write_alpha_video(tmp_path / "source.mov")
+    module = _load_node(str(tmp_path))
+    video = _FileVideo(tmp_path / "source.mov")
+
+    result = asyncio.run(
+        module.SaveVideo.execute(
+            video=video,
+            filename="video/alpha",
+            auto_increment=True,
+            save_output=True,
+            save_metadata=False,
+        )
+    )
+
+    entry = result.ui["video"][0]
+    assert entry["has_alpha"] is True
+    assert entry["type"] == "temp"
+    assert entry["filename"].endswith(".webm")
+    assert entry["path"] == result.values[0]
+    assert os.path.isfile(
+        os.path.join(tmp_path, entry["subfolder"], entry["filename"])
+    )
+
+
+def test_alpha_mode_webm_is_detected_and_restored_after_remux(tmp_path):
+    source = tmp_path / "source.webm"
+    _write_video(source, "libvpx", "webm")
+    tagged = tmp_path / "tagged.webm"
+    with av.open(str(source)) as inp, av.open(str(tagged), "w") as out:
+        stream_map = {}
+        for stream in inp.streams:
+            out_stream = out.add_stream_from_template(template=stream, opaque=True)
+            out_stream.metadata["alpha_mode"] = "1"
+            stream_map[stream] = out_stream
+        for packet in inp.demux():
+            if packet.stream in stream_map and packet.dts is not None:
+                packet.stream = stream_map[packet.stream]
+                out.mux(packet)
+
+    module = _load_node(str(tmp_path))
+    assert asyncio.run(module.SaveVideo.check_has_alpha(str(tagged))) is True
+
+    plain = tmp_path / "plain.webm"
+    _write_video(plain, "libvpx", "webm")
+    asyncio.run(
+        module.SaveVideo._remux_metadata(
+            str(plain), None, force_alpha_mode=True
+        )
+    )
+    with av.open(str(plain)) as container:
+        meta = container.streams.video[0].metadata
+        assert any(
+            str(key).lower().lstrip("_") == "alpha_mode"
+            for key in meta
+        )
 
 
 def test_extension_falls_back_to_matroska_for_unsupported_codecs(tmp_path):

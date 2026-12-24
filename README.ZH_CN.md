@@ -25,6 +25,7 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 - feat(io)：Load Image / Load Text / Load Video / Load Video to Image / Load PS / Get File Count 支持将 `.zip` 当作只读目录读取（包括 `archive.zip::member` 引用）；前端上传/拖拽支持 `.zip`，自行实现 ZIP 成员过滤、路径穿越/符号链接/加密成员防护、编码恢复、按需解压缓存与读取限额，并为 Load PS 新增 `file_index` 选择压缩包内 PSD/PSB。
 - feat(io)：新增 `Save Zip`——将 ComfyUI output 目录内的文件或目录按 output 相对成员路径打包为 zip，支持多行 `source_path`（可直接连接 Save 节点的 `file_path`）、自动编号、压缩级别、隐藏/系统垃圾文件过滤、output 路径白名单、排除目标自身与原子写入；补充 `1hew_SaveZip` 中英文文档与专项测试。
 - feat(io)：新增独立 `Load Zip`（`1hew_LoadZip`）——上传或拖入 `.zip`，按类型以列表形式读取：`image` / `mask` 列表（`_mask.png` / `.mask.png` 伴生遮罩转为 MASK，并合并图片 alpha，每张图保留原始尺寸）、`video` / `audio` 列表、`text` / `json` 列表与相对路径 `filename` 列表，包含隐藏/系统垃圾文件过滤、路径穿越/符号链接/加密成员防护、冲突处理、大小/成员上限、缓存原子解压与压缩包指纹变更判断；补充 `1hew_LoadZip` 中英文文档与专项测试。
+- fix(io)：`Save Video` 与 `Save Audio` 节点内预览支持展示本次执行的全部结果——连接 `Load Zip` 的 `video` / `audio` 列表并逐项保存后，不再只显示第一个视频或第一个音频；`Save Video` 在节点内以自适应网格展示全部视频缩略图并用分数序号标注，点击进入单视频 `Load Video` 风格预览（自动循环、无原生控制条、点击暂停/恢复、悬停出声、透明背景）：尺寸紧贴视频下方，下面显示精确到帧的当前时间/时长与帧序号，聚焦后按 `d` / `f` 逐帧查看（上一帧/下一帧）；右下角分数按钮切换到下一个、右上角 `x` 返回网格，缩略图使用首帧封面并单独显示尺寸，浏览器无法直接解码的编码也能看到封面；带透明通道的视频以透明背景预览并保留 WebM alpha 元数据；预览高度随节点拖拽缩放自动填充，Nodes 2.0 支持手柄调节；`Save Audio` 按顺序渲染全部音频播放器。`Save Video` 改用可合并的列表预览数据，绕开 ComfyUI 前端只挂载第一项视频的限制。
 - feat(io)：新增 `Save SVG`——原样保存 ComfyUI 的 `SVG` 类型（内嵌 base64 位图保持上游原始分辨率，不缩放、不重编码），展开内部 `<use href="#id">` 引用——Illustrator 不展开指向 `<defs>` 的 `<use>`，会显示空文字图层；把 `<image href>` 改为 `xlink:href`——Illustrator 2024 对纯 `href` 只建立置入项、不渲染像素，背景会变空；并追加 `<desc>` workflow 块供 pysssss 的 SVG 拖回处理器读取；矢量层、版式与 prompt/workflow 元数据保持不变。
 - feat(image)：新增 `Image Resize Gemini Nano Banana 3`、`String Ratio Gemini Nano Banana 3`、`String Resolution Gemini Nano Banana 3`，共用 `utils/_gemini_nano_banana_3.py` 的官方尺寸表（14 种比例 × 1k/2k/4k/8k）；resize 节点新增 8k 预设与按面积自动选档。
 - test：覆盖 `<use>` 展开、`xlink:href` 改写、元数据替换/移除、`<desc>` workflow 块、绝对路径、自动编号、临时预览，以及内嵌位图按原始尺寸原样保留。
@@ -901,7 +902,7 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Save SVG | 原样保存 ComfyUI 的 `SVG` 类型，展开 `<use>` 引用并把 `<image href>` 改为 `xlink:href`——让 Gemini SVG 在 Illustrator 中正常打开且文字、分组与原始背景位图都在；支持输出/临时目录、自动编号与 prompt/workflow 元数据 |
 | Save Text | 将文本/字典/列表/数字等通配输入保存为 `txt` / `csv` / `md` / `json`（固定 UTF-8），支持自动编号、元数据与仅预览模式 |
 | Save Video by Image | 将图像批次编码为视频，支持可选音频混流与 Alpha 输出策略 |
-| Save Video | 保存 VIDEO 对象并返回路径，沿用容器扩展名并生成 Alpha 预览 |
+| Save Video | 保存 VIDEO 对象并返回路径，沿用容器扩展名、生成 Alpha 预览，并在节点内以可缩放网格展示全部保存结果（点击进入 `Load Video` 风格单视频预览，支持切换与返回网格） |
 | Save Zip | 将 ComfyUI output 目录内的文件或目录打包为 zip，保留相对输出目录的成员路径，支持路径安全限制、过滤、自动编号与原子写入 |
 
 
