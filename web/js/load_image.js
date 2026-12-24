@@ -118,7 +118,7 @@ registerExtensionOnce("__comfy1hewLoadImageExtensionRegistered", () => app.regis
 
             const fileInputEl = document.createElement("input");
             fileInputEl.type = "file";
-            fileInputEl.accept = "image/*";
+            fileInputEl.accept = "image/*,.zip";
             fileInputEl.style.display = "none";
 
             const openFilePicker = () => {

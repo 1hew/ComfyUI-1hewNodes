@@ -1,3 +1,5 @@
+import { isZipFile, uploadArchiveFile } from "./archive_upload.js";
+
 function isValidImageFile(file) {
     if (!file) return false;
     if (file.type && file.type.startsWith("image/")) return true;
@@ -25,7 +27,30 @@ export function createLoadImageUploader({
 }) {
     const uploadFilesAsFolder = async (pairs, hasDirectory) => {
         try {
-            const files = (pairs || []).filter((pair) => isValidImageFile(pair?.file));
+            const rawFiles = (pairs || []).filter((pair) => pair?.file);
+            if (rawFiles.length === 1 && isZipFile(rawFiles[0].file)) {
+                try {
+                    const data = await uploadArchiveFile(rawFiles[0].file);
+                    if (fileWidget) {
+                        fileWidget.value = data.path;
+                    }
+                    if (indexWidget) {
+                        indexWidget.value = 0;
+                    }
+                    if (includeSubdirWidget) {
+                        includeSubdirWidget.value = true;
+                    }
+                    node._comfy1hewLoadImageStateKey = computeStateKey();
+                    if (typeof node.updatePreview === "function") {
+                        await node.updatePreview();
+                    }
+                    app.graph.setDirtyCanvas(true, true);
+                } catch (error) {
+                    window.alert(`Upload failed: ${error?.message || error}`);
+                }
+                return;
+            }
+            const files = rawFiles.filter((pair) => isValidImageFile(pair.file));
             if (files.length === 0) {
                 return;
             }

@@ -7,6 +7,14 @@ from typing import Optional
 import torch
 from comfy_api.latest import io
 
+from ...utils._archive_io import (
+    ARCHIVE_EXTENSIONS,
+    ArchiveError,
+    archive_fingerprint,
+    archive_member_basename,
+    materialize_media_path,
+    split_archive_spec,
+)
 from ...utils._video_io import (
     VideoFromFile,
     apply_frame_subset,
@@ -24,7 +32,7 @@ except Exception:
 
 
 def _get_filename_stem(path: str) -> str:
-    base_name = os.path.basename(str(path or "").strip())
+    base_name = archive_member_basename(str(path or "").strip())
     stem, _ext = os.path.splitext(base_name)
     return stem or "video"
 
@@ -76,8 +84,13 @@ class LoadVideoToImage(io.ComfyNode):
             return io.NodeOutput(None, None, 0.0, 0, "")
 
         idx = video_index % count
-        selected = video_paths[idx]
-        filename = _get_filename_stem(selected)
+        selected_ref = video_paths[idx]
+        filename = _get_filename_stem(selected_ref)
+        try:
+            selected = materialize_media_path(selected_ref)
+        except ArchiveError as exc:
+            print(f"[1hewNodes] {exc}")
+            return io.NodeOutput(None, None, 0.0, 0, filename)
 
         video_helper = VideoFromFile(selected)
         components = video_helper.get_components()
@@ -261,7 +274,39 @@ class LoadVideoToImage(io.ComfyNode):
 
     @classmethod
     def IS_CHANGED(cls, file, include_subdir, **kwargs):
-        file = resolve_video_path(file)
+        raw = str(file or "").strip().strip('"').strip("'")
+        try:
+            archive_part, member = split_archive_spec(raw)
+        except ArchiveError:
+            return float("nan")
+        resolved_archive = resolve_video_path(archive_part)
+        is_zip = bool(member) or (
+            bool(resolved_archive)
+            and os.path.isfile(resolved_archive)
+            and os.path.splitext(resolved_archive)[1].lower() in ARCHIVE_EXTENSIONS
+        )
+        if is_zip:
+            video_paths = get_video_paths(raw, include_subdir)
+            if not video_paths:
+                return float("nan")
+            m = hashlib.sha256()
+            m.update(archive_fingerprint(resolved_archive).encode())
+            m.update(
+                (
+                    f"|include_subdir:{include_subdir}"
+                    f"|video_index:{int(kwargs.get('video_index') or 0)}"
+                    f"|frame_limit:{int(kwargs.get('frame_limit') or 0)}"
+                    f"|fps:{float(kwargs.get('fps') or 0.0)}"
+                    f"|start_skip:{int(kwargs.get('start_skip') or 0)}"
+                    f"|end_skip:{int(kwargs.get('end_skip') or 0)}"
+                    f"|format:{(kwargs.get('format') or '4n+1')}"
+                ).encode()
+            )
+            for video_path in video_paths:
+                m.update(f"|{video_path}".encode())
+            return m.hexdigest()
+
+        file = resolved_archive
         if os.path.isfile(file):
             try:
                 mtime = os.path.getmtime(file)

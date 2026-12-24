@@ -8,6 +8,17 @@ import folder_paths
 from comfy_api.latest import io
 from server import PromptServer
 
+from ...utils._archive_io import (
+    ARCHIVE_EXTENSIONS,
+    ArchiveError,
+    ArchiveReader,
+    MAX_TEXT_BYTES,
+    archive_fingerprint,
+    archive_member_basename,
+    is_archive_spec,
+    join_archive_spec,
+    split_archive_spec,
+)
 from ...utils._text_metadata import strip_metadata
 
 VALID_TEXT_EXTENSIONS = {
@@ -53,19 +64,37 @@ def _resolve_existing_path(file: str) -> str:
 
 
 def _read_text(path: str) -> str:
-    # 与界面保持一致：自动识别编码，优先处理 BOM 与 UTF-16，再尝试 GBK。
-    for candidate_encoding in ("utf-8-sig", "utf-16", "gbk"):
+    with open(path, "rb") as f:
+        return _decode_text_bytes(f.read())
+
+
+def _decode_text_bytes(raw: bytes) -> str:
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
         try:
-            with open(path, "r", encoding=candidate_encoding) as f:
-                return f.read()
+            text = raw.decode("utf-16")
+            return text.replace("\r\n", "\n").replace("\r", "\n")
+        except UnicodeDecodeError:
+            pass
+    for candidate_encoding in ("utf-8-sig", "gbk"):
+        try:
+            text = raw.decode(candidate_encoding)
+            return text.replace("\r\n", "\n").replace("\r", "\n")
         except UnicodeDecodeError:
             continue
-    with open(path, "r", encoding="utf-8", errors="replace") as f:
-        return f.read()
+    return raw.decode("utf-8", errors="replace").replace("\r\n", "\n").replace("\r", "\n")
+
+
+def _read_text_ref(path: str) -> str:
+    if not is_archive_spec(path):
+        return _read_text(path)
+    archive_path, member = split_archive_spec(path)
+    with ArchiveReader(archive_path) as reader:
+        raw = reader.read_bytes(member, limit=MAX_TEXT_BYTES)
+    return _decode_text_bytes(raw)
 
 
 def _get_filename_stem(path: str) -> str:
-    base_name = os.path.basename(str(path or "").strip())
+    base_name = archive_member_basename(str(path or "").strip())
     stem, _ext = os.path.splitext(base_name)
     return stem or "text"
 
@@ -77,6 +106,45 @@ class LoadText(io.ComfyNode):
 
     @staticmethod
     def get_text_paths(path: str, include_subdir: bool) -> list[str]:
+        raw = str(path or "").strip().strip('"').strip("'")
+        try:
+            archive_part, member = split_archive_spec(raw)
+        except ArchiveError as exc:
+            print(f"[1hewNodes] {exc}")
+            return []
+
+        resolved = _resolve_existing_path(archive_part)
+        is_zip = bool(resolved) and os.path.isfile(resolved) and (
+            os.path.splitext(resolved)[1].lower() in ARCHIVE_EXTENSIONS
+        )
+        if member:
+            if not is_zip:
+                return []
+            try:
+                with ArchiveReader(resolved) as reader:
+                    entry = reader.find_entry(member)
+                    if entry is None or entry.extension not in VALID_TEXT_EXTENSIONS:
+                        return []
+                    return [join_archive_spec(resolved, entry.rel_path)]
+            except ArchiveError as exc:
+                print(f"[1hewNodes] {exc}")
+                return []
+
+        if is_zip:
+            try:
+                with ArchiveReader(resolved) as reader:
+                    entries = reader.entries_for(
+                        VALID_TEXT_EXTENSIONS,
+                        bool(include_subdir),
+                    )
+                    return [
+                        join_archive_spec(resolved, entry.rel_path)
+                        for entry in entries
+                    ]
+            except ArchiveError as exc:
+                print(f"[1hewNodes] {exc}")
+                return []
+
         resolved = _resolve_existing_path(path)
         if os.path.isfile(resolved):
             ext = os.path.splitext(resolved)[1].lower()
@@ -136,6 +204,23 @@ class LoadText(io.ComfyNode):
         m.update(
             f"index:{int(index)}|include_subdir:{bool(include_subdir)}".encode("utf-8")
         )
+        raw = str(file or "").strip().strip('"').strip("'")
+        try:
+            archive_part, member = split_archive_spec(raw)
+        except ArchiveError:
+            return float("nan")
+        resolved_archive = _resolve_existing_path(archive_part)
+        is_zip_input = bool(member) or (
+            bool(resolved_archive)
+            and os.path.isfile(resolved_archive)
+            and os.path.splitext(resolved_archive)[1].lower() in ARCHIVE_EXTENSIONS
+        )
+        if is_zip_input:
+            m.update(f"|archive:{archive_fingerprint(resolved_archive)}".encode("utf-8"))
+            for path in paths:
+                m.update(f"|{path}".encode("utf-8"))
+            return m.hexdigest()
+
         for path in paths:
             try:
                 stat = os.stat(path)
@@ -158,7 +243,7 @@ class LoadText(io.ComfyNode):
 
         idx = int(index) % len(paths)
         path = paths[idx]
-        text = strip_metadata(_read_text(path))
+        text = strip_metadata(_read_text_ref(path))
         return io.NodeOutput(
             text,
             _get_filename_stem(path),
@@ -187,7 +272,7 @@ async def read_text_preview(request):
 
     path = paths[index % len(paths)]
     try:
-        text = strip_metadata(_read_text(path))
+        text = strip_metadata(_read_text_ref(path))
     except Exception as exc:
         return web.json_response(
             {"error": str(exc), "text": ""},

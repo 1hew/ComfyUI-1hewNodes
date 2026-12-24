@@ -18,6 +18,17 @@ from PIL import Image
 from server import PromptServer
 import torch
 
+from ...utils._archive_io import (
+    ARCHIVE_EXTENSIONS,
+    ArchiveError,
+    ArchiveReader,
+    archive_fingerprint,
+    archive_member_basename,
+    join_archive_spec,
+    materialize_media_path,
+    split_archive_spec,
+)
+
 
 VALID_PS_EXTENSIONS = {".psd", ".psb"}
 MAX_PREVIEW_LAYERS = 24
@@ -48,6 +59,14 @@ class LoadPS(io.ComfyNode):
                 io.Combo.Input("group_mode", options=cls.GROUP_MODES, default="layer"),
                 io.Combo.Input("output_mode", options=cls.OUTPUT_MODES, default="all_layers"),
                 io.Boolean.Input("preview", default=True),
+                io.Int.Input(
+                    "file_index",
+                    default=0,
+                    min=-8192,
+                    max=8192,
+                    step=1,
+                    tooltip="当 file 指向 .zip 压缩包时，选择其中第几个 PSD/PSB 文件。",
+                ),
             ],
             outputs=[
                 io.Image.Output(display_name="image"),
@@ -76,6 +95,74 @@ class LoadPS(io.ComfyNode):
         normalized = raw.replace("\\", os.sep).replace("/", os.sep)
         return os.path.abspath(os.path.join(base_dir, normalized))
 
+    @staticmethod
+    def _is_zip_path(path: str) -> bool:
+        return (
+            bool(path)
+            and os.path.isfile(path)
+            and os.path.splitext(path)[1].lower() in ARCHIVE_EXTENSIONS
+        )
+
+    @classmethod
+    def _list_ps_paths(cls, file: str) -> list[str]:
+        raw = str(file or "").strip().strip('"').strip("'")
+        if not raw:
+            return []
+        try:
+            archive_part, member = split_archive_spec(raw)
+        except ArchiveError as exc:
+            print(f"[1hewNodes] {exc}")
+            return []
+        resolved = cls._resolve_input_relative_path(archive_part)
+        if member:
+            if not cls._is_zip_path(resolved):
+                return []
+            try:
+                with ArchiveReader(resolved) as reader:
+                    entry = reader.find_entry(member)
+                    if entry is None or entry.extension not in VALID_PS_EXTENSIONS:
+                        return []
+                    return [join_archive_spec(resolved, entry.rel_path)]
+            except ArchiveError as exc:
+                print(f"[1hewNodes] {exc}")
+                return []
+        if cls._is_zip_path(resolved):
+            try:
+                with ArchiveReader(resolved) as reader:
+                    entries = reader.entries_for(
+                        VALID_PS_EXTENSIONS,
+                        True,
+                    )
+                    return [
+                        join_archive_spec(resolved, entry.rel_path)
+                        for entry in entries
+                    ]
+            except ArchiveError as exc:
+                print(f"[1hewNodes] {exc}")
+                return []
+        if resolved and os.path.isfile(resolved):
+            if os.path.splitext(resolved)[1].lower() in VALID_PS_EXTENSIONS:
+                return [resolved]
+        return []
+
+    @classmethod
+    def _resolve_file_for_index(
+        cls,
+        file: str,
+        file_index: int = 0,
+    ) -> tuple[str, str]:
+        paths = cls._list_ps_paths(file)
+        if not paths:
+            return "", ""
+        idx = int(file_index or 0) % len(paths)
+        ref = paths[idx]
+        try:
+            real_path = materialize_media_path(ref)
+        except ArchiveError as exc:
+            print(f"[1hewNodes] {exc}")
+            return "", ""
+        return ref, real_path
+
     @classmethod
     def IS_CHANGED(
         cls,
@@ -85,10 +172,36 @@ class LoadPS(io.ComfyNode):
         group_mode=None,
         output_mode=None,
         preview=None,
+        file_index=None,
         **kwargs,
     ):
         del preview, kwargs
-        path = cls._resolve_input_relative_path(file)
+        raw = str(file or "").strip().strip('"').strip("'")
+        try:
+            archive_part, member = split_archive_spec(raw)
+        except ArchiveError:
+            return float("nan")
+        resolved_archive = cls._resolve_input_relative_path(archive_part)
+        is_zip = bool(member) or cls._is_zip_path(resolved_archive)
+        if is_zip:
+            paths = cls._list_ps_paths(raw)
+            if not paths:
+                return float("nan")
+            m = hashlib.sha256()
+            m.update(archive_fingerprint(resolved_archive).encode("utf-8"))
+            cache_key = {
+                "archive": resolved_archive,
+                "file_index": int(file_index or 0),
+                "index": int(index or 0),
+                "include_hidden": bool(include_hidden),
+                "group_mode": str(group_mode or "layer"),
+                "output_mode": str(output_mode or "all_layers"),
+                "paths": paths,
+            }
+            m.update(repr(cache_key).encode("utf-8", errors="ignore"))
+            return m.hexdigest()
+
+        path = resolved_archive
         if not path or not os.path.isfile(path):
             return float("nan")
         try:
@@ -115,9 +228,10 @@ class LoadPS(io.ComfyNode):
         group_mode: str = "layer",
         output_mode: str = "all_layers",
         preview: bool = True,
+        file_index: int = 0,
     ) -> io.NodeOutput:
         del preview
-        path = cls._resolve_input_relative_path(file)
+        ref, path = cls._resolve_file_for_index(file, file_index)
         if not path or not os.path.isfile(path):
             return cls._empty_output()
 
@@ -126,7 +240,7 @@ class LoadPS(io.ComfyNode):
             return cls._empty_output()
 
         psd = cls._open_psd(path)
-        filename = cls._filename_stem(path)
+        filename = cls._filename_stem(ref or path)
 
         mode = output_mode if output_mode in cls.OUTPUT_MODES else "all_layers"
         group = group_mode if group_mode in cls.GROUP_MODES else "layer"
@@ -512,7 +626,7 @@ class LoadPS(io.ComfyNode):
 
     @staticmethod
     def _filename_stem(path: str) -> str:
-        base_name = os.path.basename(str(path or "").strip())
+        base_name = archive_member_basename(str(path or "").strip())
         stem, _ext = os.path.splitext(base_name)
         return stem or "ps"
 
@@ -714,13 +828,22 @@ def _fast_layer_preview(node: Any, psd: Any, include_hidden: bool) -> Image.Imag
     return LoadPS._render_layer_item(node, psd, include_hidden)
 
 
+def _resolve_ps_request_path(request, file_value: str) -> str:
+    try:
+        file_index = int(request.query.get("file_index") or 0)
+    except (TypeError, ValueError):
+        file_index = 0
+    _ref, real_path = LoadPS._resolve_file_for_index(file_value, file_index)
+    return real_path
+
+
 @PromptServer.instance.routes.get("/1hew/view_ps_info")
 async def view_ps_info(request):
     path = request.query.get("file") or request.query.get("path")
     if not path:
         return web.json_response({"error": "missing file"}, status=400)
-    path = LoadPS._resolve_input_relative_path(path)
-    if not os.path.isfile(path) or os.path.splitext(path)[1].lower() not in VALID_PS_EXTENSIONS:
+    path = _resolve_ps_request_path(request, path)
+    if not path or not os.path.isfile(path) or os.path.splitext(path)[1].lower() not in VALID_PS_EXTENSIONS:
         return web.json_response({"error": "psd not found"}, status=404)
     include_hidden = (request.query.get("include_hidden") or "false").lower() == "true"
     group_mode = request.query.get("group_mode") or "layer"
@@ -746,8 +869,8 @@ async def view_ps_layer(request):
     path = request.query.get("file") or request.query.get("path")
     if not path:
         return web.Response(status=400)
-    path = LoadPS._resolve_input_relative_path(path)
-    if not os.path.isfile(path) or os.path.splitext(path)[1].lower() not in VALID_PS_EXTENSIONS:
+    path = _resolve_ps_request_path(request, path)
+    if not path or not os.path.isfile(path) or os.path.splitext(path)[1].lower() not in VALID_PS_EXTENSIONS:
         return web.Response(status=404)
     try:
         index = int(request.query.get("index", "0"))
@@ -777,8 +900,8 @@ async def view_ps(request):
     if not path:
         return web.Response(status=404)
 
-    path = LoadPS._resolve_input_relative_path(path)
-    if not os.path.isfile(path) or os.path.splitext(path)[1].lower() not in VALID_PS_EXTENSIONS:
+    path = _resolve_ps_request_path(request, path)
+    if not path or not os.path.isfile(path) or os.path.splitext(path)[1].lower() not in VALID_PS_EXTENSIONS:
         return web.Response(status=404)
 
     try:

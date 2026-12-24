@@ -1,13 +1,45 @@
+import { isZipFile, uploadArchiveFile } from "./archive_upload.js";
+
 export function createLoadVideoUploader({
     app,
     api,
     node,
     fileWidget,
     indexWidget,
+    includeSubdirWidget,
     infoEl,
 }) {
     const uploadSingleFile = async (file) => {
         if (!file) {
+            return;
+        }
+
+        if (isZipFile(file)) {
+            infoEl.innerText = "uploading...";
+            try {
+                const data = await uploadArchiveFile(file);
+                if (fileWidget) {
+                    fileWidget.value = data.path;
+                    if (typeof fileWidget.callback === "function") {
+                        fileWidget.callback();
+                    }
+                }
+                if (indexWidget) {
+                    indexWidget.value = 0;
+                    if (typeof indexWidget.callback === "function") {
+                        indexWidget.callback();
+                    }
+                }
+                if (includeSubdirWidget) {
+                    includeSubdirWidget.value = true;
+                }
+                if (typeof node.updatePreview === "function") {
+                    await node.updatePreview();
+                }
+                app.graph.setDirtyCanvas(true, true);
+            } catch {
+                infoEl.innerText = "upload failed";
+            }
             return;
         }
 
@@ -46,6 +78,10 @@ export function createLoadVideoUploader({
 
     const uploadFilesAsFolder = async (pairs) => {
         if (!pairs || pairs.length === 0) {
+            return;
+        }
+        if (pairs.length === 1 && isZipFile(pairs[0]?.file)) {
+            await uploadSingleFile(pairs[0].file);
             return;
         }
 

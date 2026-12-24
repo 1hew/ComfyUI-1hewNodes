@@ -1,6 +1,7 @@
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
 import { setTextPreview } from "./text_preview.js";
+import { isZipFile, uploadArchiveFile } from "./core/archive_upload.js";
 
 const LOAD_TEXT_NODE = "1hew_LoadText";
 const UPLOAD_SUBFOLDER = "text";
@@ -102,8 +103,21 @@ function setFileWidget(node, value) {
 }
 
 async function uploadTextFile(node, file) {
+    if (isZipFile(file)) {
+        const data = await uploadArchiveFile(file);
+        const includeWidget = node?.widgets?.find(
+            (item) => item.name === "include_subdir"
+        );
+        if (includeWidget) {
+            includeWidget.value = true;
+        }
+        if (!setFileWidget(node, data.path)) {
+            throw new Error("file widget not found");
+        }
+        return;
+    }
     if (!/\.txt$/i.test(file.name)) {
-        window.alert("Please choose a .txt file.");
+        window.alert("Please choose a .txt or .zip file.");
         return;
     }
 
@@ -134,7 +148,7 @@ function pickTextFile(node) {
     const input = document.createElement("input");
     input.type = "file";
     input.id = "comfy-1hew-load-text-upload";
-    input.accept = ".txt,text/plain";
+    input.accept = ".txt,text/plain,.zip";
     input.style.display = "none";
     document.body.appendChild(input);
 
@@ -176,7 +190,7 @@ function installUploadButton(node) {
     button.serialize = false;
     button.options = button.options || {};
     button.options.serialize = false;
-    button.tooltip = "Choose a .txt file to upload to ComfyUI input/text";
+    button.tooltip = "Choose a .txt or .zip file to upload to ComfyUI input/text";
 
     // Keep the upload action next to the file/index controls, before the
     // growable text preview so the preview continues to occupy the bottom.

@@ -16,6 +16,17 @@ from server import PromptServer
 import torch
 import torch.nn.functional as F
 
+from ...utils._archive_io import (
+    ARCHIVE_EXTENSIONS,
+    ArchiveError,
+    ArchiveReader,
+    archive_fingerprint,
+    archive_member_basename,
+    is_archive_spec,
+    join_archive_spec,
+    split_archive_spec,
+)
+
 
 VALID_IMAGE_EXTENSIONS = {
     ".bmp",
@@ -74,11 +85,15 @@ class LoadImage(io.ComfyNode):
             img.mode == "P" and "transparency" in getattr(img, "info", {})
         )
         out_img = img.convert("RGBA") if has_alpha else img.convert("RGB")
-        mask = LoadImage._extract_mask(img, out_img.size)
+        mask = LoadImage._extract_mask(img, out_img.size, path)
         return out_img, mask
 
     @staticmethod
-    def _extract_mask(img: Image.Image, rgb_size: tuple[int, int]) -> torch.Tensor:
+    def _extract_mask(
+        img: Image.Image,
+        rgb_size: tuple[int, int],
+        src_path: str = "",
+    ) -> torch.Tensor:
         w, h = rgb_size
 
         if "A" in img.getbands():
@@ -90,7 +105,7 @@ class LoadImage(io.ComfyNode):
         else:
             base = torch.zeros((h, w), dtype=torch.float32)
 
-        editor = LoadImage._load_sidecar_mask(img, w, h)
+        editor = LoadImage._load_sidecar_mask(img, w, h, src_path)
         if editor is None:
             return base
 
@@ -98,12 +113,16 @@ class LoadImage(io.ComfyNode):
 
     @staticmethod
     def _load_sidecar_mask(
-        img: Image.Image, w: int, h: int
+        img: Image.Image,
+        w: int,
+        h: int,
+        src_path: str = "",
     ) -> torch.Tensor | None:
-        try:
-            src_path = getattr(img, "filename", "") or ""
-        except Exception:
-            src_path = ""
+        if not src_path:
+            try:
+                src_path = getattr(img, "filename", "") or ""
+            except Exception:
+                src_path = ""
 
         if not src_path:
             return None
@@ -228,11 +247,85 @@ class LoadImage(io.ComfyNode):
         return t.permute(0, 2, 3, 1)
 
     @staticmethod
-    def get_image_paths(folder, include_subdir):
+    def _is_zip_file(path: str) -> bool:
+        return (
+            bool(path)
+            and os.path.isfile(path)
+            and os.path.splitext(path)[1].lower() in ARCHIVE_EXTENSIONS
+        )
+
+    @staticmethod
+    def _sidecar_member_candidates(rel_path: str) -> list[str]:
+        directory, _, base_name = rel_path.rpartition("/")
+        prefix = f"{directory}/" if directory else ""
+        stem, _ext = os.path.splitext(base_name)
+        return [
+            f"{prefix}{stem}_mask.png",
+            f"{prefix}{stem}.mask.png",
+            f"{prefix}{base_name}_mask.png",
+            f"{prefix}{base_name}.mask.png",
+            f"{prefix}{stem}_mask.webp",
+            f"{prefix}{stem}.mask.webp",
+            f"{prefix}{base_name}_mask.webp",
+            f"{prefix}{base_name}.mask.webp",
+        ]
+
+    @staticmethod
+    def _materialize_image_ref(ref: str) -> str:
+        if not is_archive_spec(ref):
+            return ref
+        archive_path, member = split_archive_spec(ref)
+        with ArchiveReader(archive_path) as reader:
+            entry = reader.get_entry(member)
+            target = reader.materialize(entry)
+            reader.materialize_siblings(
+                entry,
+                LoadImage._sidecar_member_candidates(entry.rel_path),
+            )
+            return target
+
+    @classmethod
+    def get_image_paths(cls, folder, include_subdir):
         if not folder:
             return []
 
-        folder = LoadImage._resolve_input_relative_path(folder)
+        raw = str(folder or "").strip().strip('"').strip("'")
+        try:
+            archive_part, member = split_archive_spec(raw)
+        except ArchiveError as exc:
+            print(f"[1hewNodes] {exc}")
+            return []
+
+        resolved = LoadImage._resolve_input_relative_path(archive_part)
+        if member:
+            if not cls._is_zip_file(resolved):
+                return []
+            try:
+                with ArchiveReader(resolved) as reader:
+                    entry = reader.find_entry(member)
+                    if entry is None or entry.extension not in VALID_IMAGE_EXTENSIONS:
+                        return []
+                    return [join_archive_spec(resolved, entry.rel_path)]
+            except ArchiveError as exc:
+                print(f"[1hewNodes] {exc}")
+                return []
+
+        if cls._is_zip_file(resolved):
+            try:
+                with ArchiveReader(resolved) as reader:
+                    entries = reader.entries_for(
+                        VALID_IMAGE_EXTENSIONS,
+                        bool(include_subdir),
+                    )
+                    return [
+                        join_archive_spec(resolved, entry.rel_path)
+                        for entry in entries
+                    ]
+            except ArchiveError as exc:
+                print(f"[1hewNodes] {exc}")
+                return []
+
+        folder = resolved
         if os.path.isfile(folder):
             ext = os.path.splitext(folder)[1].lower()
             if ext in VALID_IMAGE_EXTENSIONS:
@@ -264,8 +357,31 @@ class LoadImage(io.ComfyNode):
 
     @classmethod
     def IS_CHANGED(cls, file, include_subdir, **kwargs):
-        if not file:
+        raw = str(file or "").strip().strip('"').strip("'")
+        if not raw:
             return float("nan")
+
+        try:
+            archive_part, member = split_archive_spec(raw)
+        except ArchiveError:
+            return float("nan")
+        resolved = cls._resolve_input_relative_path(archive_part)
+        if member or cls._is_zip_file(resolved):
+            image_paths = cls.get_image_paths(raw, include_subdir)
+            if not image_paths:
+                return float("nan")
+            m = hashlib.sha256()
+            m.update(archive_fingerprint(resolved).encode())
+            m.update(
+                (
+                    f"|include_subdir:{bool(include_subdir)}"
+                    f"|index:{int(kwargs.get('index') or 0)}"
+                    f"|all:{bool(kwargs.get('all') or False)}"
+                ).encode()
+            )
+            for file_path in image_paths:
+                m.update(f"|{file_path}".encode())
+            return m.hexdigest()
 
         image_paths = cls.get_image_paths(file, include_subdir)
         if not image_paths:
@@ -316,7 +432,7 @@ class LoadImage(io.ComfyNode):
 
     @staticmethod
     def get_filename_stem(path: str) -> str:
-        base_name = os.path.basename(str(path or "").strip())
+        base_name = archive_member_basename(str(path or "").strip())
         stem, _ext = os.path.splitext(base_name)
         return stem or "image"
 
@@ -352,7 +468,8 @@ class LoadImage(io.ComfyNode):
             start_idx = 0
             if target_h == 0 or target_w == 0:
                 try:
-                    first_img, first_mask = cls.load_image(image_paths[0])
+                    first_path = cls._materialize_image_ref(image_paths[0])
+                    first_img, first_mask = cls.load_image(first_path)
                     first_tensor = cls.pil2tensor(first_img)
                     first_mask_tensor = first_mask.unsqueeze(0).unsqueeze(
                         -1
@@ -370,7 +487,8 @@ class LoadImage(io.ComfyNode):
 
             for file_path in image_paths[start_idx:]:
                 try:
-                    img, mask = cls.load_image(file_path)
+                    load_path = cls._materialize_image_ref(file_path)
+                    img, mask = cls.load_image(load_path)
                     tensor = cls.pil2tensor(img)
                     mask_tensor = mask.unsqueeze(0).unsqueeze(-1)
 
@@ -406,7 +524,8 @@ class LoadImage(io.ComfyNode):
             idx = index % count
             selected_path = image_paths[idx]
             try:
-                img, mask = cls.load_image(selected_path)
+                load_path = cls._materialize_image_ref(selected_path)
+                img, mask = cls.load_image(load_path)
                 tensor = cls.pil2tensor(img)
                 mask_tensor = mask.unsqueeze(0).unsqueeze(-1)
 
@@ -557,7 +676,15 @@ async def view_image_from_folder(request):
         return web.Response(status=404)
 
     folder = folder.strip().strip('"').strip("'")
-    if os.path.isfile(folder):
+    try:
+        archive_part, member = split_archive_spec(folder)
+    except ArchiveError:
+        return web.Response(status=404)
+    archive_input = bool(member) or (
+        not os.path.isdir(folder)
+        and os.path.splitext(archive_part)[1].lower() in ARCHIVE_EXTENSIONS
+    )
+    if not archive_input and os.path.isfile(folder):
         if os.path.splitext(folder)[1].lower() not in VALID_IMAGE_EXTENSIONS:
             return web.Response(status=404)
 
@@ -566,7 +693,7 @@ async def view_image_from_folder(request):
 
         return web.FileResponse(folder)
 
-    if not os.path.isdir(folder):
+    if not archive_input and not os.path.isdir(folder):
         return web.Response(status=404)
 
     try:
@@ -594,7 +721,8 @@ async def view_image_from_folder(request):
 
         # 确定基准尺寸：读取第一张图
         try:
-            first_img, _ = LoadImage.load_image(paths_to_show[0])
+            first_load_path = LoadImage._materialize_image_ref(paths_to_show[0])
+            first_img, _ = LoadImage.load_image(first_load_path)
             # 计算预览用的目标尺寸，限制最大边长，但保持长宽比
             base_w, base_h = first_img.size
             max_side = 256
@@ -612,7 +740,8 @@ async def view_image_from_folder(request):
             # 处理后续图片
             for p in paths_to_show[1:]:
                 try:
-                    img, _ = LoadImage.load_image(p)
+                    load_path = LoadImage._materialize_image_ref(p)
+                    img, _ = LoadImage.load_image(load_path)
                     # 使用与 execute 相同的 crop_and_resize 逻辑
                     processed_img = LoadImage.crop_and_resize_pil(
                         img, target_w, target_h
@@ -662,6 +791,11 @@ async def view_image_from_folder(request):
     # 单张预览模式
     idx = index % len(image_paths)
     path = image_paths[idx]
+    if is_archive_spec(path):
+        try:
+            path = LoadImage._materialize_image_ref(path)
+        except ArchiveError:
+            return web.Response(status=404)
 
     return web.FileResponse(path)
 
@@ -684,6 +818,27 @@ async def resolve_image_from_folder(request):
         return web.json_response({"error": "missing path"}, status=400)
 
     folder = folder.strip().strip('"').strip("'")
+    try:
+        archive_part, member = split_archive_spec(folder)
+    except ArchiveError:
+        return web.json_response({"error": "invalid archive path"}, status=404)
+    archive_input = bool(member) or (
+        not os.path.isdir(folder)
+        and os.path.splitext(archive_part)[1].lower() in ARCHIVE_EXTENSIONS
+    )
+    if archive_input:
+        try:
+            index = int(index_str)
+        except ValueError:
+            index = 0
+        image_paths = LoadImage.get_image_paths(folder, include_subdir)
+        if not image_paths:
+            return web.json_response({"error": "empty archive"}, status=404)
+        idx = 0 if all_images else index % len(image_paths)
+        return web.json_response(
+            {"path": image_paths[idx], "count": len(image_paths)}
+        )
+
     if os.path.isfile(folder):
         if os.path.splitext(folder)[1].lower() not in VALID_IMAGE_EXTENSIONS:
             return web.json_response({"error": "invalid file"}, status=404)
@@ -721,6 +876,11 @@ async def save_sidecar_mask(request):
         return web.json_response({"error": "missing fields"}, status=400)
 
     image_path = image_path.strip().strip('"').strip("'")
+    if is_archive_spec(image_path):
+        try:
+            image_path = LoadImage._materialize_image_ref(image_path)
+        except ArchiveError as exc:
+            return web.json_response({"error": str(exc)}, status=404)
     if not os.path.isfile(image_path):
         return web.json_response({"error": "image not found"}, status=404)
 

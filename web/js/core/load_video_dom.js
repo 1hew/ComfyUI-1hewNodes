@@ -47,7 +47,7 @@ export function createLoadVideoDom({ app, node, openFilePicker }) {
 
     const fileInputEl = document.createElement("input");
     fileInputEl.type = "file";
-    fileInputEl.accept = ".mp4,.webm,.mkv,.mov,.avi,video/*";
+    fileInputEl.accept = ".mp4,.webm,.mkv,.mov,.avi,video/*,.zip";
     fileInputEl.style.display = "none";
     container.appendChild(fileInputEl);
 

@@ -22,6 +22,9 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 ## 📜 Changelog
 
 **v4.8.0**
+- feat(io): Load Image / Load Text / Load Video / Load Video to Image / Load PS / Get File Count now read `.zip` archives as read-only folders (including `archive.zip::member` references); the front-end upload/drop paths accept `.zip`, with ZIP member filtering, path-traversal/symlink/encrypted-member guards, filename-encoding recovery, on-demand extraction cache and read limits, plus a new `file_index` input on Load PS for selecting PSD/PSB files inside an archive.
+- feat(io): Add `Save Zip` — packages files or folders inside ComfyUI's output directory into a zip using output-relative member paths, with multi-line `source_path` (connect Save nodes' `file_path` directly), auto-increment naming, compression level, hidden/system-junk filtering, an output-directory path allowlist, target self-exclusion, and atomic writes; includes bilingual `1hew_SaveZip` docs and dedicated tests.
+- feat(io): Add standalone `Load Zip` (`1hew_LoadZip`) — upload or drop a `.zip` and read typed content into lists: `image` / `mask` lists (sidecar `_mask.png` / `.mask.png` converted to MASK, plus alpha; each image keeps its original size), `video` / `audio` lists, `text` / `json` lists and a relative `filename` list, with hidden/system-junk filtering, path-traversal/symlink/encrypted-member guards, conflict handling, size/member limits, cached atomic extraction and archive-fingerprint change tracking; includes bilingual `1hew_LoadZip` docs and dedicated tests.
 - feat(io): Add `Save SVG` — saves the ComfyUI `SVG` type as-is (embedded base64 rasters keep their original resolution, with no downscaling or re-encoding), expands internal `<use href="#id">` references because Illustrator drops uses pointing into `<defs>` and would otherwise show an empty typography group, rewrites `<image href>` to `xlink:href` because Illustrator 2024 creates a placed item for plain `href` but renders no pixels, and appends a `<desc>` workflow block for the pysssss SVG drop handler; vector layers, layout and prompt/workflow metadata are preserved.
 - feat(image): Add `Image Resize Gemini Nano Banana 3`, `String Ratio Gemini Nano Banana 3` and `String Resolution Gemini Nano Banana 3`, sharing the official Nano Banana 3 size table (14 ratios × 1k/2k/4k/8k) in `utils/_gemini_nano_banana_3.py`; the resize node adds 8k presets and area-tiered auto matching.
 - test: Cover `<use>` expansion, `xlink:href` rewriting, metadata replacement/removal, the `<desc>` workflow block, absolute paths, auto-increment naming, temp previews, and pass-through of embedded rasters at their original size.
@@ -892,12 +895,14 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Load Text | Load `.txt` content from a file or folder with upload, live preview, auto encoding detection, and indexed folder picking |
 | Load Video | Select a video from a file or folder and apply trimming/FPS settings during decoding |
 | Load Video to Image | Decode a video into an image batch, audio, fps, and frame count |
+| Load Zip | Upload or drop a `.zip` and read typed content as lists: `image` / `mask` lists preserving each image's size with `_mask.png` / `.mask.png` sidecar masks, `video` / `audio` lists, `text` / `json` lists, and a relative-path `filename` list; safe filtering, limits and cached extraction |
 | Save Audio | Save an AUDIO object as FLAC/WAV/MP3/Opus (default mp3) with output/temp routing, optional metadata, batch splitting, empty-input pass-through, and an in-node audio player preview |
 | Save Image | Save image batches to output/temp and return absolute saved file paths |
 | Save SVG | Save the ComfyUI `SVG` type as-is, expand internal `<use>` references and convert `<image href>` to `xlink:href` — so Gemini SVGs open in Illustrator with real text, groups and the original background bitmap instead of empty layers — plus output/temp routing, auto-increment naming, and prompt/workflow metadata |
 | Save Text | Save wildcard text, dict, list or scalar input as `txt` / `csv` / `md` / `json` (UTF-8) with auto-increment naming, metadata, and preview-only mode |
 | Save Video by Image | Encode an image batch into a video with optional audio muxing and alpha support |
 | Save Video | Save a VIDEO object to disk with container extension preservation and alpha preview |
+| Save Zip | Package files or folders inside the ComfyUI output directory into a zip with output-relative member paths, safe path allowlisting, filtering, auto-increment naming, and atomic writes |
 
 
 ### 🎛️ Conditioning Nodes

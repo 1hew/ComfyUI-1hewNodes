@@ -6,7 +6,7 @@
 
 | Name | Port | Type | Default | Range | Description |
 | ---- | ---- | ---- | ------- | ----- | ----------- |
-| `file` | - | STRING | `""` | - | Video file or folder path. Supports absolute paths and paths relative to the ComfyUI input directory. |
+| `file` | - | STRING | `""` | - | Video file, folder, `.zip` archive, or `archive.zip::member` path. Supports absolute paths and paths relative to the ComfyUI input directory. |
 | `frame_limit` | - | INT | `0` | 0-100000 | Maximum output frame count; `0` keeps all frames after other settings. |
 | `fps` | - | FLOAT | `0.0` | 0-120 | Target FPS used for resampling; `0` keeps source FPS. |
 | `start_skip` | - | INT | `0` | 0-100000 | Number of frames to skip from the start. |
@@ -28,6 +28,7 @@
 ## Features
 
 - Direct decode: outputs image frames and audio for immediate processing.
+- Archive input: reads videos from `.zip` archives; `include_subdir` controls subfolder scanning inside the archive, `archive.zip::member` selects one member directly, and `.zip` upload is supported.
 - Consistent settings: applies skip, FPS resampling, format constraint, and frame limit.
 - Alpha-aware decode: prefers RGBA when the source stream indicates alpha support.
 - Folder workflows: stable sorting plus indexing enables dataset-style access to clips.
@@ -40,4 +41,5 @@
 ## Notes & Tips
 
 - Output `fps` reflects the effective frame rate after resampling configuration.
+- Archive videos are extracted on demand into the `1hew_archive_cache` folder under ComfyUI's temp directory and are governed by archive safety limits.
 

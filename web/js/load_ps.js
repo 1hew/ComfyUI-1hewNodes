@@ -1,13 +1,14 @@
 import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
 import { collectDropPayload } from "./core/media_utils.js";
+import { isZipFile, uploadArchiveFile } from "./core/archive_upload.js";
 import { registerExtensionOnce } from "./core/runtime.js";
 import { attachCanvasUploadHandlers } from "./core/upload_drop_runtime.js";
 
 function isValidPSFile(file) {
     if (!file) return false;
     const name = String(file.name || file.path || file || "").toLowerCase();
-    return name.endsWith(".psd") || name.endsWith(".psb");
+    return name.endsWith(".psd") || name.endsWith(".psb") || name.endsWith(".zip");
 }
 
 function getDroppedPath(file) {
@@ -215,6 +216,7 @@ registerExtensionOnce("__comfy1hewLoadPSExtensionRegistered", () => app.register
 
             const fileWidget = this.widgets.find((w) => w.name === "file");
             const indexWidget = this.widgets.find((w) => w.name === "index");
+            const fileIndexWidget = this.widgets.find((w) => w.name === "file_index");
             const includeHiddenWidget = this.widgets.find((w) => w.name === "include_hidden");
             const groupModeWidget = this.widgets.find((w) => w.name === "group_mode");
             const outputModeWidget = this.widgets.find((w) => w.name === "output_mode");
@@ -295,21 +297,23 @@ registerExtensionOnce("__comfy1hewLoadPSExtensionRegistered", () => app.register
 
             const computeStateKey = () => {
                 const p = String(fileWidget ? fileWidget.value : "");
+                const f = String(fileIndexWidget ? fileIndexWidget.value : 0);
                 const i = String(indexWidget ? indexWidget.value : 0);
                 const h = String(includeHiddenWidget ? includeHiddenWidget.value : false);
                 const g = String(groupModeWidget ? groupModeWidget.value : "layer");
                 const o = String(outputModeWidget ? outputModeWidget.value : "all_layers");
                 const v = String(previewWidget ? previewWidget.value : false);
-                return `${p}||${i}||${h}||${g}||${o}||${v}`;
+                return `${p}||${f}||${i}||${h}||${g}||${o}||${v}`;
             };
 
             const computeDataKey = () => {
                 const p = String(fileWidget ? fileWidget.value : "");
+                const f = String(fileIndexWidget ? fileIndexWidget.value : 0);
                 const i = String(indexWidget ? indexWidget.value : 0);
                 const h = String(includeHiddenWidget ? includeHiddenWidget.value : false);
                 const g = String(groupModeWidget ? groupModeWidget.value : "layer");
                 const o = String(outputModeWidget ? outputModeWidget.value : "all_layers");
-                return `${p}||${i}||${h}||${g}||${o}`;
+                return `${p}||${f}||${i}||${h}||${g}||${o}`;
             };
 
             let batchViewer = null;
@@ -342,6 +346,7 @@ registerExtensionOnce("__comfy1hewLoadPSExtensionRegistered", () => app.register
                 if (nativeBatchState.key !== dataKey || !nativeBatchState.images?.length) {
                     const params = new URLSearchParams({
                         file,
+                        file_index: String(fileIndexWidget?.value ?? 0),
                         include_hidden: includeHiddenWidget?.value ? "true" : "false",
                         group_mode: String(groupModeWidget?.value || "layer"),
                     });
@@ -366,6 +371,7 @@ registerExtensionOnce("__comfy1hewLoadPSExtensionRegistered", () => app.register
                             image.decoding = "async";
                             const layerParams = new URLSearchParams({
                                 file,
+                                file_index: String(fileIndexWidget?.value ?? 0),
                                 include_hidden: includeHiddenWidget?.value ? "true" : "false",
                                 group_mode: String(groupModeWidget?.value || "layer"),
                                 index: String(index),
@@ -602,6 +608,7 @@ registerExtensionOnce("__comfy1hewLoadPSExtensionRegistered", () => app.register
                 const reqId = ++batchState.reqId;
                 const params = new URLSearchParams({
                     file,
+                    file_index: String(fileIndexWidget?.value ?? 0),
                     include_hidden: includeHiddenWidget?.value ? "true" : "false",
                     group_mode: String(groupModeWidget?.value || "layer"),
                     index: String(next),
@@ -640,6 +647,7 @@ registerExtensionOnce("__comfy1hewLoadPSExtensionRegistered", () => app.register
                     const reqId = ++batchState.infoReq;
                     const params = new URLSearchParams({
                         file,
+                        file_index: String(fileIndexWidget?.value ?? 0),
                         include_hidden: includeHiddenWidget?.value ? "true" : "false",
                         group_mode: String(groupModeWidget?.value || "layer"),
                     });
@@ -810,6 +818,7 @@ registerExtensionOnce("__comfy1hewLoadPSExtensionRegistered", () => app.register
 
                 const params = new URLSearchParams({
                     file,
+                    file_index: String(fileIndexWidget?.value ?? 0),
                     index: String(indexWidget?.value ?? 0),
                     include_hidden: includeHiddenWidget?.value ? "true" : "false",
                     group_mode: String(groupModeWidget?.value || "layer"),
@@ -898,6 +907,7 @@ registerExtensionOnce("__comfy1hewLoadPSExtensionRegistered", () => app.register
                 const finalPath = String(path || "").trim();
                 if (!finalPath) return false;
                 setWidgetValue(fileWidget, finalPath);
+                setWidgetValue(fileIndexWidget, 0);
                 setWidgetValue(indexWidget, 0);
                 this._comfy1hewLoadPSStateKey = computeStateKey();
                 if (previewWidget?.value) {
@@ -917,11 +927,11 @@ registerExtensionOnce("__comfy1hewLoadPSExtensionRegistered", () => app.register
                 }
                 if (!isUploadablePSFile(file)) {
                     if (uploadWidget) {
-                        uploadWidget.name = "drop psd file only";
+                        uploadWidget.name = "drop psd or zip only";
                         app?.graph?.setDirtyCanvas?.(true, true);
                         setTimeout(() => {
-                            if (uploadWidget && uploadWidget.name === "drop psd file only") {
-                                uploadWidget.name = "choose psd to upload";
+                            if (uploadWidget && uploadWidget.name === "drop psd or zip only") {
+                                uploadWidget.name = "choose psd/zip to upload";
                                 app?.graph?.setDirtyCanvas?.(true, true);
                             }
                         }, 1200);
@@ -929,20 +939,25 @@ registerExtensionOnce("__comfy1hewLoadPSExtensionRegistered", () => app.register
                     return;
                 }
                 uploading = true;
-                const oldName = uploadWidget?.name || "choose psd to upload";
+                const isZip = isZipFile(file);
+                const itemLabel = isZip ? "zip" : "psd";
+                const oldName = uploadWidget?.name || "choose psd/zip to upload";
                 try {
                     if (uploadWidget) {
-                        uploadWidget.name = "uploading psd...0%";
+                        uploadWidget.name = `uploading ${itemLabel}...0%`;
                     }
                     app?.graph?.setDirtyCanvas?.(true, true);
 
-                    const data = await uploadPSFileWithProgress(file, (percent) => {
+                    const onProgress = (percent) => {
                         if (!uploadWidget) return;
                         uploadWidget.name = percent === null
-                            ? "uploading psd..."
-                            : `uploading psd...${percent}%`;
+                            ? `uploading ${itemLabel}...`
+                            : `uploading ${itemLabel}...${percent}%`;
                         app?.graph?.setDirtyCanvas?.(true, true);
-                    });
+                    };
+                    const data = isZip
+                        ? await uploadArchiveFile(file, onProgress)
+                        : await uploadPSFileWithProgress(file, onProgress);
                     if (!data?.path) return;
                     applyFilePath(data.path);
                 } catch (error) {
@@ -956,7 +971,7 @@ registerExtensionOnce("__comfy1hewLoadPSExtensionRegistered", () => app.register
                         if (uploadWidget && uploadWidget.name === "upload failed") {
                             uploadWidget.name = oldName;
                             app?.graph?.setDirtyCanvas?.(true, true);
-                        } else if (uploadWidget && uploadWidget.name.startsWith("uploading psd")) {
+                        } else if (uploadWidget && uploadWidget.name.startsWith("uploading ")) {
                             uploadWidget.name = oldName;
                             app?.graph?.setDirtyCanvas?.(true, true);
                         }
@@ -968,7 +983,7 @@ registerExtensionOnce("__comfy1hewLoadPSExtensionRegistered", () => app.register
 
             const fileInputEl = document.createElement("input");
             fileInputEl.type = "file";
-            fileInputEl.accept = ".psd,.psb";
+            fileInputEl.accept = ".psd,.psb,.zip";
             fileInputEl.style.display = "none";
             const openFilePicker = () => {
                 try {
@@ -978,7 +993,7 @@ registerExtensionOnce("__comfy1hewLoadPSExtensionRegistered", () => app.register
             };
             uploadWidget = this.addWidget(
                 "button",
-                "choose psd to upload",
+                "choose psd/zip to upload",
                 "psd",
                 () => {
                     app.canvas.node_widget = null;
@@ -1016,6 +1031,7 @@ registerExtensionOnce("__comfy1hewLoadPSExtensionRegistered", () => app.register
 
             const watchWidgets = [
                 fileWidget,
+                fileIndexWidget,
                 indexWidget,
                 includeHiddenWidget,
                 groupModeWidget,

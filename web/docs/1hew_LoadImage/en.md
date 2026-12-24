@@ -7,7 +7,7 @@
 | Name | Port | Type | Default | Range | Description |
 | ---- | ---- | ---- | ------- | ----- | ----------- |
 | `get_image_size` | optional | IMAGE | - | - | Reference image used to unify output size (first frame size). |
-| `file` | - | STRING | `""` | - | File path or folder path. |
+| `file` | - | STRING | `""` | - | Image file, folder, or `.zip` archive path; also accepts `archive.zip::member` to target one archive member. |
 | `index` | - | INT | `0` | -8192-8192 | Image index when `all=false`; supports negative indices via modulo selection. |
 | `include_subdir` | - | BOOLEAN | `true` | - | Include subfolders when `file` is a folder. |
 | `all` | - | BOOLEAN | `false` | - | Load all matched images as a batch. |
@@ -23,6 +23,7 @@
 ## Features
 
 - File or folder input: accepts a single image file or a directory.
+- Archive input: reads images from `.zip` archives; `include_subdir=false` limits scanning to the archive root, and `archive.zip::member` selects one member directly. `__MACOSX`, dot-prefixed hidden entries, and system junk files are ignored; matching sidecar masks are extracted next to the image in the same cache directory and merged on load.
 - Batch mode: `all=true` loads all matched files as a batch.
 - Filename output: `filename` stays aligned with the single/batch image outputs and can be consumed directly as a list downstream.
 - Size unification: uses `get_image_size` or the first loaded image as the target size and applies center-crop + resize.
@@ -36,5 +37,7 @@
 
 ## Notes & Tips
 
-- Sidecar masks follow common naming patterns such as `name_mask.png` or `name.mask.webp`.
+- Sidecar masks follow common naming patterns such as `name_mask.png` or `name.mask.webp`; this works for both folders and archive members.
+- The upload button, drag-and-drop, and paste accept `.zip` archives; uploaded archives are stored under `ComfyUI/input/1hew_uploads_archives/`.
+- Archives are treated as read-only virtual folders; needed members are extracted on demand into the `1hew_archive_cache` folder under ComfyUI's temp directory, with member-count, per-file, and total-read limits.
 

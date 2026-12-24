@@ -16,6 +16,15 @@ import numpy as np
 import torch
 from comfy_api.latest import io
 
+from ...utils._archive_io import (
+    ARCHIVE_EXTENSIONS,
+    ArchiveError,
+    archive_fingerprint,
+    archive_member_basename,
+    is_archive_spec,
+    materialize_media_path,
+    split_archive_spec,
+)
 from ...utils._audio_ops import libopus_sample_rate, make_audio_resampler
 from ...utils._video_io import (
     VALID_VIDEO_EXTENSIONS,
@@ -42,9 +51,17 @@ except Exception:
 
 
 def _get_filename_stem(path: str) -> str:
-    base_name = os.path.basename(str(path or "").strip())
+    base_name = archive_member_basename(str(path or "").strip())
     stem, _ext = os.path.splitext(base_name)
     return stem or "video"
+
+
+def _is_zip_archive(path: str) -> bool:
+    return (
+        bool(path)
+        and os.path.isfile(path)
+        and os.path.splitext(path)[1].lower() in ARCHIVE_EXTENSIONS
+    )
 
 
 
@@ -416,8 +433,13 @@ class LoadVideo(io.ComfyNode):
             return io.NodeOutput(None, "")
 
         idx = video_index % count
-        selected = video_paths[idx]
-        filename = _get_filename_stem(selected)
+        selected_ref = video_paths[idx]
+        filename = _get_filename_stem(selected_ref)
+        try:
+            selected = materialize_media_path(selected_ref)
+        except ArchiveError as exc:
+            print(f"[1hewNodes] {exc}")
+            return io.NodeOutput(None, filename)
 
         start_skip = int(start_skip or 0)
         end_skip = int(end_skip or 0)
@@ -610,7 +632,12 @@ class LoadVideo(io.ComfyNode):
 
     @classmethod
     def IS_CHANGED(cls, file, include_subdir, **kwargs):
-        file = resolve_video_path(file)
+        raw = str(file or "").strip().strip('"').strip("'")
+        try:
+            archive_part, member = split_archive_spec(raw)
+        except ArchiveError:
+            return float("nan")
+        resolved_archive = resolve_video_path(archive_part)
         start_skip = int(kwargs.get("start_skip") or 0)
         end_skip = int(kwargs.get("end_skip") or 0)
         fps = float(kwargs.get("fps") or 0.0)
@@ -621,6 +648,20 @@ class LoadVideo(io.ComfyNode):
             f"video_index:{video_index}|start_skip:{start_skip}|end_skip:{end_skip}"
             f"|fps:{fps}|frame_limit:{frame_limit}|format:{format}"
         )
+        if member or _is_zip_archive(resolved_archive):
+            video_paths = get_video_paths(raw, include_subdir)
+            if not video_paths:
+                return float("nan")
+            m = hashlib.sha256()
+            m.update(archive_fingerprint(resolved_archive).encode())
+            m.update(
+                f"|{settings_key}|include_subdir:{include_subdir}".encode()
+            )
+            for video_path in video_paths:
+                m.update(f"|{video_path}".encode())
+            return m.hexdigest()
+
+        file = resolved_archive
         if os.path.isfile(file):
             try:
                 mtime = os.path.getmtime(file)
@@ -649,8 +690,11 @@ class LoadVideo(io.ComfyNode):
 def _safe_filename(name: str) -> str:
     if not name:
         return "video"
-    base = os.path.basename(name)
-    base = base.replace("\\", "_").replace("/", "_").strip()
+    base = archive_member_basename(name)
+    base = "".join(
+        "_" if ch in '\\/"\r\n\x00' else ch
+        for ch in base
+    ).strip()
     return base or "video"
 
 
@@ -985,6 +1029,54 @@ async def upload_videos(request):
     return web.json_response({"folder": target_dir, "count": len(saved)})
 
 
+def _resolve_video_selection(
+    path: str,
+    index_str,
+    include_subdir: bool,
+) -> tuple[str, str]:
+    """Return (canonical ref, real path) for a request path or selection."""
+    raw = str(path or "").strip().strip('"').strip("'")
+    if not raw:
+        return "", ""
+    try:
+        archive_part, member = split_archive_spec(raw)
+    except ArchiveError as exc:
+        print(f"[1hewNodes] {exc}")
+        return "", ""
+    resolved_archive = resolve_video_path(archive_part)
+    if member or _is_zip_archive(resolved_archive):
+        video_paths = get_video_paths(raw, include_subdir)
+        if not video_paths:
+            return "", ""
+        try:
+            index = int(index_str)
+        except (TypeError, ValueError):
+            index = 0
+        selected_ref = video_paths[index % len(video_paths)]
+        try:
+            selected = materialize_media_path(selected_ref)
+        except ArchiveError as exc:
+            print(f"[1hewNodes] {exc}")
+            return "", ""
+        return selected_ref, selected
+
+    if os.path.isfile(raw):
+        return raw, raw
+
+    if not os.path.isdir(raw):
+        return "", ""
+
+    try:
+        index = int(index_str)
+    except (TypeError, ValueError):
+        index = 0
+    video_paths = get_video_paths(raw, include_subdir)
+    if not video_paths:
+        return "", ""
+    selected = video_paths[index % len(video_paths)]
+    return selected, selected
+
+
 @PromptServer.instance.routes.get("/1hew/video_info_from_folder")
 async def video_info_from_folder(request):
     path = request.query.get("file") or request.query.get("path") or request.query.get(
@@ -1001,24 +1093,10 @@ async def video_info_from_folder(request):
     if not path:
         return web.json_response({}, status=404)
 
-    path = path.strip().strip('"').strip("'")
-
-    selected = ""
-    if os.path.isfile(path):
-        selected = path
-    elif os.path.isdir(path):
-        try:
-            index = int(index_str)
-        except ValueError:
-            index = 0
-
-        video_paths = get_video_paths(path, include_subdir)
-        if not video_paths:
-            return web.json_response({}, status=404)
-
-        idx = index % len(video_paths)
-        selected = video_paths[idx]
-    else:
+    selected_ref, selected = _resolve_video_selection(
+        path, index_str, include_subdir
+    )
+    if not selected:
         return web.json_response({}, status=404)
 
     fps = 0.0
@@ -1060,7 +1138,7 @@ async def video_info_from_folder(request):
 
     return web.json_response(
         {
-            "path": selected,
+            "path": selected_ref or selected,
             "fps": float(fps or 0.0),
             "frame_count": int(frame_count or 0),
             "width": int(width or 0),
@@ -1103,44 +1181,11 @@ async def view_video_from_folder(request):
         "yes",
     }
 
-    if os.path.isfile(path):
-        if want_raw:
-            return web.FileResponse(path)
-        if want_preview:
-            if _is_direct_preview_video(path):
-                return web.FileResponse(
-                    path,
-                    headers={"Content-Type": _preview_content_type_for_path(path)},
-                )
-            proxy_path, content_type = _ensure_preview_proxy(
-                path, include_audio=want_audio
-            )
-            if proxy_path and content_type:
-                return web.FileResponse(
-                    proxy_path,
-                    headers={"Content-Type": content_type},
-                )
-        if path.lower().endswith(".mov"):
-            preview = _ensure_preview_proxy_webm(path, include_audio=want_audio)
-            if preview:
-                return web.FileResponse(preview, headers={"Content-Type": "video/webm"})
-            return web.Response(text="MOV preview conversion failed", status=415)
-        return web.FileResponse(path)
-
-    if not os.path.isdir(path):
+    _selected_ref, selected = _resolve_video_selection(
+        path, index_str, include_subdir
+    )
+    if not selected:
         return web.Response(status=404)
-
-    try:
-        index = int(index_str)
-    except ValueError:
-        index = 0
-
-    video_paths = get_video_paths(path, include_subdir)
-    if not video_paths:
-        return web.Response(status=404)
-
-    idx = index % len(video_paths)
-    selected = video_paths[idx]
 
     if want_raw:
         return web.FileResponse(selected)
@@ -1179,24 +1224,10 @@ def _get_video_path_from_request(request) -> str:
     if not path:
         return ""
 
-    path = path.strip().strip('"').strip("'")
-    if os.path.isfile(path):
-        return path
-
-    if not os.path.isdir(path):
-        return ""
-
-    try:
-        index = int(index_str)
-    except ValueError:
-        index = 0
-
-    video_paths = get_video_paths(path, include_subdir)
-    if not video_paths:
-        return ""
-
-    idx = index % len(video_paths)
-    return video_paths[idx]
+    _selected_ref, selected = _resolve_video_selection(
+        path, index_str, include_subdir
+    )
+    return selected
 
 
 def _is_supported_video_path(path: str) -> bool:
@@ -1253,23 +1284,38 @@ async def video_frame_from_folder(request):
     return web.Response(body=png, headers={"Content-Type": "image/png"})
 
 
+def _materialize_video_path_ref(path: str) -> str:
+    raw = str(path or "").strip().strip('"').strip("'")
+    if not raw:
+        return ""
+    if is_archive_spec(raw):
+        try:
+            raw = materialize_media_path(raw)
+        except ArchiveError as exc:
+            print(f"[1hewNodes] {exc}")
+            return ""
+    return raw if _is_supported_video_path(raw) else ""
+
+
 @PromptServer.instance.routes.get("/1hew/download_video_by_path")
 async def download_video_by_path(request):
     path = (request.query.get("path") or "").strip().strip('"').strip("'")
-    if not _is_supported_video_path(path):
+    real_path = _materialize_video_path_ref(path)
+    if not real_path:
         return web.Response(status=404)
 
     name = _safe_filename(path)
     headers = {
         "Content-Disposition": f'attachment; filename="{name}"',
     }
-    return web.FileResponse(path, headers=headers)
+    return web.FileResponse(real_path, headers=headers)
 
 
 @PromptServer.instance.routes.get("/1hew/video_frame_by_path")
 async def video_frame_by_path(request):
     path = (request.query.get("path") or "").strip().strip('"').strip("'")
-    if not _is_supported_video_path(path):
+    real_path = _materialize_video_path_ref(path)
+    if not real_path:
         return web.Response(status=404)
 
     try:
@@ -1277,7 +1323,7 @@ async def video_frame_by_path(request):
     except ValueError:
         timestamp_s = 0.0
 
-    png = await _extract_video_frame_png(path, timestamp_s)
+    png = await _extract_video_frame_png(real_path, timestamp_s)
     if not png:
         return web.Response(status=404)
     return web.Response(body=png, headers={"Content-Type": "image/png"})

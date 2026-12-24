@@ -21,6 +21,14 @@ import folder_paths
 import numpy as np
 import torch
 
+from ._archive_io import (
+    ARCHIVE_EXTENSIONS,
+    ArchiveError,
+    ArchiveReader,
+    join_archive_spec,
+    split_archive_spec,
+)
+
 try:
     from comfy.utils import ProgressBar
 except Exception:  # pragma: no cover - older ComfyUI builds
@@ -762,8 +770,7 @@ class VideoFromFile:
         )
 
 
-def resolve_video_path(path: str) -> str:
-    """Resolve absolute and ComfyUI input-directory-relative video paths."""
+def _resolve_plain_video_path(path: str) -> str:
     raw = str(path or "").strip().strip('"').strip("'")
     if not raw:
         return ""
@@ -793,6 +800,23 @@ def resolve_video_path(path: str) -> str:
         else folder_paths.get_temp_directory()
     )
     return os.path.abspath(os.path.join(base_dir, normalized))
+
+
+def resolve_video_path(path: str) -> str:
+    """Resolve absolute/input-relative paths and ``archive::member`` specs."""
+    raw = str(path or "").strip().strip('"').strip("'")
+    if not raw:
+        return ""
+    try:
+        archive_part, member = split_archive_spec(raw)
+    except ArchiveError:
+        return ""
+    resolved = _resolve_plain_video_path(archive_part)
+    if member:
+        if not resolved:
+            return ""
+        return join_archive_spec(resolved, member)
+    return resolved
 
 
 def force_frame_rate(
@@ -844,8 +868,54 @@ def apply_frame_subset(
     return images
 
 
+def _is_zip_path(path: str) -> bool:
+    return (
+        bool(path)
+        and os.path.isfile(path)
+        and os.path.splitext(path)[1].lower() in ARCHIVE_EXTENSIONS
+    )
+
+
 def get_video_paths(path: str, include_subdir: bool) -> list[str]:
-    path = resolve_video_path(path)
+    raw = str(path or "").strip().strip('"').strip("'")
+    if not raw:
+        return []
+    try:
+        archive_part, member = split_archive_spec(raw)
+    except ArchiveError as exc:
+        print(f"[1hewNodes] {exc}")
+        return []
+
+    resolved_archive = _resolve_plain_video_path(archive_part)
+    if member:
+        if not _is_zip_path(resolved_archive):
+            return []
+        try:
+            with ArchiveReader(resolved_archive) as reader:
+                entry = reader.find_entry(member)
+                if entry is None or entry.extension not in VALID_VIDEO_EXTENSIONS:
+                    return []
+                return [join_archive_spec(resolved_archive, entry.rel_path)]
+        except ArchiveError as exc:
+            print(f"[1hewNodes] {exc}")
+            return []
+
+    if _is_zip_path(resolved_archive):
+        try:
+            with ArchiveReader(resolved_archive) as reader:
+                entries = reader.entries_for(
+                    VALID_VIDEO_EXTENSIONS,
+                    bool(include_subdir),
+                )
+                return [
+                    join_archive_spec(resolved_archive, entry.rel_path)
+                    for entry in entries
+                ]
+        except ArchiveError as exc:
+            print(f"[1hewNodes] {exc}")
+            return []
+
+    path = resolved_archive
     if os.path.isfile(path):
         ext = os.path.splitext(path)[1].lower()
         return [path] if ext in VALID_VIDEO_EXTENSIONS else []

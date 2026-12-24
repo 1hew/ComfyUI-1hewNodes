@@ -6,12 +6,13 @@
 
 | Name | Port | Type | Default | Range | Description |
 | ---- | ---- | ---- | ------- | ----- | ----------- |
-| `file` | - | STRING | `""` | - | PSD/PSB file path. Supports paths relative to the ComfyUI input directory or absolute paths. |
+| `file` | - | STRING | `""` | - | PSD/PSB file, `.zip` archive, or `archive.zip::member` path. Supports paths relative to the ComfyUI input directory or absolute paths. |
 | `index` | - | INT | `0` | -8192-8192 | Layer/group index used when `output_mode=single_layer`; supports negative indices via modulo selection. |
 | `include_hidden` | - | BOOLEAN | `false` | - | Include hidden Photoshop layers or hidden groups. |
 | `group_mode` | - | COMBO | `layer` | `layer`, `merged` | `layer` expands group children; `merged` treats each group as one composited image. |
 | `output_mode` | - | COMBO | `all_layers` | `single_layer`, `all_layers`, `merged` | Output one indexed layer, all valid layers as a batch, or the merged PSD image. |
 | `preview` | - | BOOLEAN | `true` | - | Show a node preview (enabled by default). When disabled, drag-and-drop upload only fills `file` and does not trigger PSD compositing for preview. |
+| `file_index` | - | INT | `0` | -8192-8192 | Index of the PSD/PSB file to use when `file` points to a `.zip` archive; supports negative indices via modulo selection. |
 
 ## Outputs
 
@@ -24,8 +25,9 @@
 
 ## Features
 
-- Single-file input: loads one explicit PSD/PSB file and does not scan folders.
-- Drag-and-drop upload: drop `.psd` / `.psb` files onto the node, or use the `choose psd to upload` button.
+- Single-file input: loads one explicit PSD/PSB file without scanning folders; also reads PSD/PSB files from a `.zip` archive selected by `file_index`.
+- Archive input: lists `.psd` / `.psb` entries inside the archive in case-insensitive order; `archive.zip::member` selects one member directly. `__MACOSX`, hidden entries, and system junk files are ignored.
+- Drag-and-drop upload: drop `.psd` / `.psb` / `.zip` files onto the node, or use the `choose psd/zip to upload` button.
 - Node preview: when `preview` is enabled, `merged` and `single_layer` show one preview image; in classic mode `all_layers` uses ComfyUI's native batch preview (grid/single, `x`, `1 / N`, dimensions), while Nodes 2.0 uses the single-layer viewer (arrows, layer name, dimensions). The node frame expands/collapses with the image aspect ratio.
 - Layer modes: `single_layer` selects one layer/group by `index`; `all_layers` outputs all valid layers/groups as a batch.
 - Layer-name output: `layer_name` stays aligned with the output images, so downstream nodes can consume names directly as a list.
@@ -45,3 +47,5 @@
 - Rasterized PSD layers are recommended. Complex layer styles, smart objects, and adjustment layers depend on what the PSD file and parser can provide.
 - Previews are enabled by default; turn `preview` off for large or layer-heavy PSD files to skip compositing and thumbnail work, and enable it again only when needed. Layer previews are loaded on demand and cached, so switching layers does not recomposite the whole PSD.
 - psd_tools INFO messages about unknown image resources or tagged blocks are suppressed; WARNING and ERROR remain visible.
+- Archive members are extracted on demand into the `1hew_archive_cache` folder under ComfyUI's temp directory; member count and per-file size are capped.
+- Front-end previews and the layer viewer pass `file_index` to the preview routes, so change `file_index` together when switching PSDs inside an archive.

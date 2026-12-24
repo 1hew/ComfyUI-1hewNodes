@@ -6,7 +6,7 @@
 
 | Name | Port | Type | Default | Range | Description |
 | ---- | ---- | ---- | ------- | ----- | ----------- |
-| `file` | - | STRING | `""` | - | Text file path or folder path. Supports absolute paths and also resolves relative paths against ComfyUI input/output/temp directories. |
+| `file` | - | STRING | `""` | - | Text file, folder, or `.zip` archive path; `archive.zip::member` is also accepted. Supports absolute paths and resolves relative paths against ComfyUI input/output/temp directories. |
 | `index` | - | INT | `0` | -8192-8192 | Text file index when `file` is a folder; supports negative indices via modulo selection. |
 | `include_subdir` | - | BOOLEAN | `false` | - | Include subfolders when `file` points to a directory. |
 
@@ -20,7 +20,8 @@
 ## Features
 
 - File or folder input: reads a single `.txt` file or selects from a directory.
-- File upload: the `choose file to upload` button opens a file picker, uploads the `.txt` to ComfyUI's `input/text`, and fills in the `file` widget automatically.
+- Archive input: reads `.txt` entries directly from `.zip` archives; `include_subdir` controls subfolder scanning inside the archive, and `.zip::member` selects one member. `__MACOSX`, hidden entries, and system junk files are ignored.
+- File upload: the `choose file to upload` button opens a file picker and accepts `.txt` or `.zip`; `.txt` is saved under `input/text` and `.zip` under `input/1hew_uploads_archives`, then the `file` widget is filled automatically.
 - Encoding: automatically detects `utf-8-sig` / `utf-16` / `gbk`; no manual encoding selection is needed.
 - Stable ordering: folder entries are sorted case-insensitively for more predictable indexing.
 - Indexed selection: use `index` to pick one file from a folder; negative indices wrap by modulo.
@@ -34,8 +35,9 @@
 
 ## Notes & Tips
 
-- Only `.txt` files are matched currently; `choose file to upload` also accepts `.txt` only.
-- Uploaded files are stored under `ComfyUI/input/text/`.
+- Only `.txt` files are matched; `choose file to upload` accepts `.txt` and `.zip`.
+- Uploaded `.txt` files are stored under `ComfyUI/input/text/`; uploaded `.zip` files are stored under `ComfyUI/input/1hew_uploads_archives/`.
+- Archive text members are capped at 32 MB per entry and `.zip` uploads at 4 GB.
 - The metadata block written by `Save Text` only affects the file on disk; the `text` output of `Load Text` never includes it.
 - The node raises an error when the path does not exist or no valid text files are found.
 - The node ID is `1hew_LoadText` (renamed from `1hew_LoadTxt` in v4.5.0; the display name and ports are unchanged). Old UI nodes can be swapped for the new one from the missing-node panel, and API prompts that still send `1hew_LoadTxt` are rewritten before execution; builds without ComfyUI's node replacement support need the node re-added manually.

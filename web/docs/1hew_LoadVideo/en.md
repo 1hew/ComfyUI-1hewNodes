@@ -6,7 +6,7 @@
 
 | Name | Port | Type | Default | Range | Description |
 | ---- | ---- | ---- | ------- | ----- | ----------- |
-| `file` | - | STRING | `""` | - | Video file or folder path. Supports absolute paths and paths relative to the ComfyUI input directory. |
+| `file` | - | STRING | `""` | - | Video file, folder, `.zip` archive, or `archive.zip::member` path. Supports absolute paths and paths relative to the ComfyUI input directory. |
 | `frame_limit` | - | INT | `0` | 0-100000 | Maximum output frame count; `0` keeps all frames after other settings. |
 | `fps` | - | FLOAT | `0.0` | 0-120 | Target FPS used for resampling; `0` keeps source FPS. |
 | `start_skip` | - | INT | `0` | 0-100000 | Number of frames to skip from the start. |
@@ -25,6 +25,7 @@
 ## Features
 
 - File or folder input: accepts a single video file or a directory of videos.
+- Archive input: reads videos from `.zip` archives; `include_subdir` controls subfolder scanning inside the archive, and `archive.zip::member` selects one member directly. Upload and drag-and-drop accept `.zip` files, stored under `input/1hew_uploads_archives/`.
 - Indexed selection: stable path sorting plus modulo selection for robust indexing.
 - Frame settings: start/end skip, FPS resampling, format constraint, then frame limit.
 - Alpha-aware decoding: prefers RGBA when the source stream indicates alpha support.
@@ -38,4 +39,5 @@
 ## Notes & Tips
 
 - When the video container fails to decode via PyAV, decoding falls back to ffmpeg for frames.
+- Archive videos are extracted on demand into the `1hew_archive_cache` folder under ComfyUI's temp directory; preview, frame extraction, and download routes also accept `archive.zip::member` references. `__MACOSX`, hidden entries, and system junk files are ignored.
 

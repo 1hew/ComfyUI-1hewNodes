@@ -473,6 +473,7 @@ registerExtensionOnce("__comfy1hewLoadVideoExtensionRegistered", () => app.regis
                 node: this,
                 fileWidget,
                 indexWidget,
+                includeSubdirWidget,
                 infoEl,
             });
 
