@@ -17,7 +17,12 @@ class ImageStrokeByMask(io.ComfyNode):
             category="1hewNodes/image",
             inputs=[
                 io.Image.Input("image"),
-                io.Mask.Input("mask"),
+                io.Mask.Input("mask", optional=True),
+                io.Combo.Input(
+                    "mode",
+                    options=["outside", "center", "inside"],
+                    default="outside",
+                ),
                 io.Int.Input("stroke_width", default=20, min=0, max=1000, step=1),
                 io.String.Input("stroke_color", default="1.0"),
             ],
@@ -31,11 +36,21 @@ class ImageStrokeByMask(io.ComfyNode):
     async def execute(
         cls,
         image: torch.Tensor,
-        mask: torch.Tensor,
-        stroke_width: int,
-        stroke_color: str,
+        mask: torch.Tensor | None = None,
+        mode: str = "outside",
+        stroke_width: int = 20,
+        stroke_color: str = "1.0",
     ) -> io.NodeOutput:
         """应用描边遮罩效果 - 支持批处理，简化逻辑"""
+        if mask is None:
+            if image.ndim != 4 or image.shape[-1] < 4:
+                raise ValueError(
+                    "mask is required when input image has no alpha channel."
+                )
+            mask = image[..., 3]
+
+        output_alpha = image.ndim == 4 and image.shape[-1] >= 4
+
         # 获取批次大小
         batch_size = image.shape[0]
         mask_batch_size = mask.shape[0]
@@ -66,29 +81,29 @@ class ImageStrokeByMask(io.ComfyNode):
             stroke_rgb = cls.parse_color(stroke_color, image_pil, mask_pil)
             
             # 创建描边遮罩
-            stroke_mask_pil = cls.create_stroke_mask(mask_pil, stroke_width)
-            
+            stroke_mask_pil = cls.create_stroke_mask(mask_pil, stroke_width, mode)
+
             # 创建输出图像（黑色背景）
             output_image = Image.new('RGB', image_pil.size, (0, 0, 0))
-            
-            # 先填充描边区域为指定颜色
+
+            # 先粘贴原始图像内容到原始遮罩区域
+            output_image.paste(image_pil, mask=mask_pil)
+
+            # 再将描边区域填充为指定颜色（内/中描边会覆盖遮罩内边缘）
             stroke_color_image = Image.new('RGB', image_pil.size, stroke_rgb)
             output_image.paste(stroke_color_image, mask=stroke_mask_pil)
-            
-            # 再粘贴原始图像内容到原始遮罩区域
-            output_image.paste(image_pil, mask=mask_pil)
-            
-            # 创建输出遮罩（先填充描边，然后在描边mask基础上直接填充，确保满fill）
-            stroke_mask_np = np.array(stroke_mask_pil)
-            mask_np = np.array(mask_pil)
-            
-            # 先创建描边遮罩作为基础
-            output_mask_np = stroke_mask_np.copy()
-            
-            # 在描边mask基础上直接填充原始mask区域为满值（255）
-            output_mask_np[mask_np > 0] = 255
-            
-            output_mask_pil = Image.fromarray(output_mask_np.astype(np.uint8), 'L')
+
+            # 4 通道输入输出 RGBA，alpha 为描边与原始遮罩的并集
+            if output_alpha:
+                alpha_np = np.maximum(
+                    np.array(mask_pil), np.array(stroke_mask_pil)
+                )
+                alpha_pil = Image.fromarray(alpha_np.astype(np.uint8), 'L')
+                output_image = output_image.convert('RGBA')
+                output_image.putalpha(alpha_pil)
+
+            # 输出的 mask 为绘制的描边区域
+            output_mask_pil = stroke_mask_pil
             
             # 转换回tensor并添加到列表
             output_image_tensor = cls.pil_to_tensor(output_image)
@@ -143,6 +158,9 @@ class ImageStrokeByMask(io.ComfyNode):
     def pil_to_tensor(pil_img):
         """将PIL图像转换为tensor"""
         if pil_img.mode == 'RGB':
+            np_img = np.array(pil_img).astype(np.float32) / 255.0
+            return torch.from_numpy(np_img).unsqueeze(0)
+        elif pil_img.mode == 'RGBA':
             np_img = np.array(pil_img).astype(np.float32) / 255.0
             return torch.from_numpy(np_img).unsqueeze(0)
         elif pil_img.mode == 'L':
@@ -243,24 +261,42 @@ class ImageStrokeByMask(io.ComfyNode):
             return (255, 255, 255)
     
     @staticmethod
-    def create_stroke_mask(mask_pil, stroke_width):
+    def create_stroke_mask(mask_pil, stroke_width, mode="outside"):
         # 将PIL遮罩转换为numpy数组
         mask_np = np.array(mask_pil)
-        
-        # 使用形态学操作创建描边
-        stroke_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (stroke_width*2+1, stroke_width*2+1))
-        
-        # 膨胀原始遮罩创建描边外边界
-        dilated_mask = cv2.dilate(mask_np, stroke_kernel, iterations=1)
-        
-        # 描边区域 = 膨胀后的遮罩 - 原始遮罩
-        stroke_mask = dilated_mask - mask_np
-        
+
+        width = max(int(stroke_width), 0)
+        if width == 0:
+            return Image.fromarray(np.zeros_like(mask_np, dtype=np.uint8), 'L')
+
+        if mode == "inside":
+            # 内描边：原始遮罩 - 腐蚀后的遮罩
+            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (width * 2 + 1, width * 2 + 1))
+            eroded_mask = cv2.erode(mask_np, kernel, iterations=1)
+            stroke_mask = mask_np.astype(np.int16) - eroded_mask.astype(np.int16)
+        elif mode == "center":
+            # 中描边：以边界为中心，向外扩张 outer、向内腐蚀 inner，合计宽度为 width
+            outer = (width + 1) // 2
+            inner = width // 2
+            outer_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (outer * 2 + 1, outer * 2 + 1))
+            dilated_mask = cv2.dilate(mask_np, outer_kernel, iterations=1)
+            if inner > 0:
+                inner_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (inner * 2 + 1, inner * 2 + 1))
+                eroded_mask = cv2.erode(mask_np, inner_kernel, iterations=1)
+            else:
+                eroded_mask = mask_np
+            stroke_mask = dilated_mask.astype(np.int16) - eroded_mask.astype(np.int16)
+        else:
+            # 外描边：膨胀后的遮罩 - 原始遮罩
+            stroke_kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (width * 2 + 1, width * 2 + 1))
+            dilated_mask = cv2.dilate(mask_np, stroke_kernel, iterations=1)
+            stroke_mask = dilated_mask.astype(np.int16) - mask_np.astype(np.int16)
+
         # 确保值在0-255范围内
-        stroke_mask = np.clip(stroke_mask, 0, 255)
-        
+        stroke_mask = np.clip(stroke_mask, 0, 255).astype(np.uint8)
+
         # 返回描边遮罩
-        stroke_mask_pil = Image.fromarray(stroke_mask.astype(np.uint8), 'L')
-        
+        stroke_mask_pil = Image.fromarray(stroke_mask, 'L')
+
         return stroke_mask_pil
 
