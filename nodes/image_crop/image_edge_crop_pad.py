@@ -171,18 +171,20 @@ class ImageEdgeCropPad(io.ComfyNode):
             
             fill_spec = ImageEdgeCropPad._parse_pad_color(pad_color, channels=C)
             if isinstance(fill_spec, str) and fill_spec == 'transparent':
-                # 透明补边：3 通道也扩成 RGBA（原内容 alpha=1，补边 (0,0,0,0)）。
-                img_tensor = torch.cat(
-                    [img_tensor, torch.ones_like(img_tensor[..., :1])], dim=-1
-                )
-                B, H, W, C = img_tensor.shape
+                # 透明补边：3 通道扩成 RGBA（原内容 alpha=1，补边 (0,0,0,0)）；已有 alpha 的输入保持通道数。
+                if C == 3:
+                    img_tensor = torch.cat(
+                        [img_tensor, torch.ones_like(img_tensor[..., :1])], dim=-1
+                    )
+                    B, H, W, C = img_tensor.shape
+                fill_spec = tuple(0.0 for _ in range(C))
 
             # 创建输出tensor和mask
             out_tensor = torch.zeros((B, new_height, new_width, C), dtype=img_tensor.dtype, device=img_tensor.device)
             out_mask = torch.ones((B, new_height, new_width), dtype=torch.float32, device=img_tensor.device)
-            
-            if isinstance(fill_spec, str) and fill_spec == 'transparent':
-                fill_spec = (0.0, 0.0, 0.0, 0.0)
+
+            if isinstance(fill_spec, tuple) and len(fill_spec) != C:
+                fill_spec = tuple(fill_spec[:C]) + (1.0,) * (C - len(fill_spec)) if len(fill_spec) < C else tuple(fill_spec[:C])
             if isinstance(fill_spec, str) and fill_spec in ('extend', 'mirror'):
                 nchw = img_tensor.permute(0, 3, 1, 2)
                 if fill_spec == 'extend':

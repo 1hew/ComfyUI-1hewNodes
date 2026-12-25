@@ -314,3 +314,27 @@ def test_edge_crop_pad_matches_the_same_rule():
     assert out.shape == (1, 6, 4, 4)
     assert out[0, 0, 0, 3].item() == 0.0
     assert out[0, 3, 1, 3].item() == 1.0
+
+
+def test_edge_crop_pad_rgba_input_keeps_four_channels_for_transparent():
+    node = _edge_node()
+    rgba = torch.full((1, 4, 4, 4), 0.5, dtype=torch.float32)
+
+    out, mask = asyncio.run(
+        node.execute(
+            image=rgba,
+            uniform_amount=0.0,
+            top_amount=2.0,
+            bottom_amount=0.0,
+            left_amount=0.0,
+            right_amount=0.0,
+            pad_color="",
+            divisible_by=1,
+        )
+    )
+
+    assert out.shape == (1, 6, 4, 4)
+    assert out[0, 0, 0, 3].item() == 0.0
+    assert out[0, 3, 1, 3].item() == 0.5
+    assert mask[0, 0, 0].item() == 1.0
+    assert mask[0, 3, 1].item() == 0.0
