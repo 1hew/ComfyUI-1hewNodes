@@ -6,10 +6,10 @@
 
 | 参数名称 | 入端选择 | 数据类型 | 默认值 | 取值范围 | 描述 |
 | -------- | -------- | -------- | ------ | -------- | ---- |
-| `audio` | 可选 | AUDIO | - | - | 要保存的音频（`waveform` 形如 `[batch, channels, samples]`，附带 `sample_rate`）；为空时节点输出空结果。 |
+| `audio` | 可选 | AUDIO | - | - | 要保存的音频（`waveform` 形如 `[batch, channels, samples]`，附带 `sample_rate`）；可接单个音频或 AUDIO 列表（列表逐项保存）；为空（未连接或空列表）时节点输出空结果并清空预览。 |
 | `filename` | - | STRING | `audio/ComfyUI` | - | 保存文件名或路径前缀，交由 ComfyUI 路径生成处理；支持日期占位符（如 `%date:yyyy-MM-dd%`）。 |
 | `format` | - | COMBO | `mp3` | `flac` / `wav` / `mp3` / `opus` | 保存格式；默认 mp3（320 kbps，有损），需要无损归档时选 flac / wav；mp3 / opus 在采样率不受编码器支持时会自动重采样。 |
-| `auto_increment` | - | BOOLEAN | `true` | - | 为 `true` 时自动编号生成新文件；为 `false` 时使用固定文件名并覆盖。 |
+| `auto_increment` | - | BOOLEAN | `true` | - | 为 `true` 时自动编号生成新文件；为 `false` 时使用固定文件名并覆盖（AUDIO 列表第 2 项起追加 `_001`、`_002` 后缀）。 |
 | `save_output` | - | BOOLEAN | `true` | - | 开启时保存到输出目录；未开启时保存到临时目录。 |
 | `save_metadata` | - | BOOLEAN | `true` | - | 开启时将 prompt/workflow 元数据写入音频容器。 |
 
@@ -21,7 +21,8 @@
 
 ## 功能说明
 
-- 空输入直通：`audio` 未连接、为 `None`，或 `waveform` / `sample_rate` 为空时直接返回空输出，不创建任何文件；同时会向前端发送空的音频列表，把上一次运行留下的播放器清空。
+- 空输入直通：`audio` 未连接、为 `None`、为空列表，或 `waveform` / `sample_rate` 为空时直接返回空输出，不创建任何文件；同时会向前端发送空的音频列表，把上一次运行留下的播放器清空。
+- 列表输入：`audio` 端口整包接收单个音频或 AUDIO 列表；列表逐项保存（无效项会被跳过），一次返回全部播放器与多行 `file_path`，不再因空列表触发 `IndexError`。
 - 批量拆分：`waveform` 的 batch 维度会逐条保存为独立文件；固定文件名模式下从第二个文件起追加 `_001`、`_002` 后缀。
 - 声道支持：单声道与双声道；更多声道会给出明确错误而不是写出损坏文件。
 - 采样率适配：flac / wav 原样保存；mp3 / opus 会就近选择编码器支持的采样率并重采样。

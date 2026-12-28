@@ -8,8 +8,8 @@
 | ---- | ---- | ---- | ------- | ----- | ----------- |
 | `fit` | - | COMBO | `pad` | `crop` / `pad` / `stretch` | Alignment mode. |
 | `pad_color` | - | FLOAT | 0.0 | 0.0–1.0 | Padding value for `pad` mode. |
-| `mask_1` | - | MASK | - | - | First mask; defines reference size. |
-| `mask_2…mask_N` | optional | MASK | - | - | Additional masks recognized by numeric suffix ordering.
+| `mask_1` | - | MASK/LIST | - | - | First mask or mask list; its first item defines the reference size. |
+| `mask_2…mask_N` | optional | MASK/LIST | - | - | Additional masks or mask lists recognized by numeric suffix ordering.
 
 ## Outputs
 
@@ -25,6 +25,7 @@
 - `crop`: scale to cover target, then center-crop.
 - `pad`: scale to fit, then pad with `pad_color`.
 - Ordering: collects `mask_*` inputs by numeric suffix to preserve sequence.
+- Whole-list input: the node declares `is_input_list`; any port accepts a single mask, a mask batch, or a list (e.g. `Load Zip`). List items are expanded in port order, aligned to the same reference size, and merged into one batch. Empty-list ports are ignored; all-empty returns a zero-frame batch.
 
 ## Typical Usage
 

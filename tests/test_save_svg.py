@@ -279,6 +279,51 @@ class ExecuteTests(unittest.TestCase):
         self.assertEqual(values[0], "")
         self.assertEqual(_SAVED, [])
 
+    def test_empty_svg_list_is_a_noop(self):
+        values = asyncio.run(self.node.SaveSVG.execute(svg=[]))
+        self.assertEqual(values[0], "")
+        self.assertEqual(_SAVED, [])
+
+    def test_none_wrapped_svg_is_a_noop(self):
+        values = asyncio.run(self.node.SaveSVG.execute(svg=(None,)))
+        self.assertEqual(values[0], "")
+        self.assertEqual(_SAVED, [])
+
+    def test_svg_list_saves_every_item(self):
+        svg_a = _svg_with_image(_jpeg((64, 64)))
+        svg_b = _svg_with_image(_jpeg((80, 80)))
+        svg_list = [
+            types.SimpleNamespace(data=[std_io.BytesIO(svg_a.encode("utf-8"))]),
+            types.SimpleNamespace(data=[std_io.BytesIO(svg_b.encode("utf-8"))]),
+        ]
+        values = asyncio.run(
+            self.node.SaveSVG.execute(
+                svg=svg_list,
+                filename="svg/batch",
+                auto_increment=True,
+                save_output=True,
+                save_metadata=False,
+            )
+        )
+        paths = values[0].split("\n")
+        self.assertEqual(len(paths), 2)
+        self.assertTrue(all(Path(path).is_file() for path in paths))
+        self.assertEqual(len(_SAVED), 2)
+
+    def test_wrapped_widget_inputs_are_unwrapped(self):
+        svg = _svg_with_image(_jpeg((64, 64)))
+        svg_input = types.SimpleNamespace(data=[std_io.BytesIO(svg.encode("utf-8"))])
+        values = asyncio.run(
+            self.node.SaveSVG.execute(
+                svg=[svg_input],
+                filename=["wrapped"],
+                auto_increment=[False],
+                save_output=[True],
+                save_metadata=[False],
+            )
+        )
+        self.assertEqual(Path(values[0]).name, "wrapped.svg")
+
     def test_save_output_false_writes_temp_preview_only(self):
         svg = _svg_with_image(_jpeg((200, 200)))
         svg_input = types.SimpleNamespace(data=[std_io.BytesIO(svg.encode("utf-8"))])

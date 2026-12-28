@@ -19,7 +19,8 @@
 
 - Flexible inputs: each input may be a single image or a list; `None` inputs are ignored.
 - Deterministic ordering: inputs are ordered by numeric suffix (`image_1`, `image_2`, ...).
-- Pass-through lists: lists are concatenated without copying frames.
+- Pass-through lists: lists are concatenated without copying frames; nested lists are flattened recursively.
+- Whole-list input: the node declares `is_input_list` and accepts every dynamic `image_X` port; its output is declared as a list output, so `image_list` is a real list slot instead of being wrapped one level deeper; empty inputs return an empty list.
 
 ## Typical Usage
 

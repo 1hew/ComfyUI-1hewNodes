@@ -8,6 +8,8 @@ from ...utils._image_ops import (
     pad_to_rgb,
     parse_pad_color,
 )
+from ...utils._list_inputs import first_input
+from ...utils._media_batch_ops import iter_tensors
 
 
 class MultiImageBatch(io.ComfyNode):
@@ -17,6 +19,8 @@ class MultiImageBatch(io.ComfyNode):
             node_id="1hew_MultiImageBatch",
             display_name="Multi Image Batch",
             category="1hewNodes/multi",
+            is_input_list=True,
+            accept_all_inputs=True,
             inputs=[
                 io.Combo.Input("fit", options=["crop", "pad", "stretch"], default="pad"),
                 io.String.Input("pad_color", default="1.0"),
@@ -26,7 +30,9 @@ class MultiImageBatch(io.ComfyNode):
         )
 
     @classmethod
-    async def execute(cls, fit, pad_color, **kwargs) -> io.NodeOutput:
+    async def execute(cls, fit=None, pad_color=None, **kwargs) -> io.NodeOutput:
+        fit = first_input(fit, "pad")
+        pad_color = first_input(pad_color, "1.0")
         ordered = []
         for k in kwargs.keys():
             if k.startswith("image_"):
@@ -38,9 +44,7 @@ class MultiImageBatch(io.ComfyNode):
         images = []
         for _, key in ordered:
             val = kwargs.get(key)
-            if val is None:
-                continue
-            images.append(val.cpu())
+            images.extend(tensor.cpu() for tensor in iter_tensors(val))
 
         if not images:
             empty = torch.zeros((0, 64, 64, 3), dtype=torch.float32)

@@ -21,6 +21,7 @@ from ...utils._file_ops import (
     sanitize_filename_prefix,
     split_prefix_to_dir_and_stem,
 )
+from ...utils._list_inputs import first_input, list_input_items
 
 _PATH_LOCK: Optional[asyncio.Lock] = None
 
@@ -270,8 +271,15 @@ class SaveSVG(io.ComfyNode):
             node_id="1hew_SaveSVG",
             display_name="Save SVG",
             category="1hewNodes/io",
+            # 列表输入（SVG 列表输出）必须整包接收：否则空列表会让 ComfyUI 逐项映射
+            # 取 v[-1] 抛 IndexError，中止整条 prompt。
+            is_input_list=True,
             inputs=[
-                io.SVG.Input("svg", optional=True),
+                io.SVG.Input(
+                    "svg",
+                    optional=True,
+                    tooltip="要保存的 SVG；接列表输出时逐项保存；为空或空列表时直接通过。",
+                ),
                 io.String.Input("filename", default="svg/ComfyUI"),
                 io.Boolean.Input(
                     "auto_increment",
@@ -311,15 +319,23 @@ class SaveSVG(io.ComfyNode):
         save_output: bool = True,
         save_metadata: bool = True,
     ) -> io.NodeOutput:
-        if svg is None:
+        svg_items = list_input_items(svg)
+        if not svg_items:
             return io.NodeOutput("", ui={"images": []})
 
         contents: list[str] = []
-        for item in getattr(svg, "data", []) or []:
-            item.seek(0)
-            contents.append(item.read().decode("utf-8"))
+        for svg_item in svg_items:
+            for item in getattr(svg_item, "data", []) or []:
+                item.seek(0)
+                contents.append(item.read().decode("utf-8"))
         if not contents:
             return io.NodeOutput("", ui={"images": []})
+
+        filename_value = first_input(filename, "")
+        filename = "" if filename_value is None else str(filename_value)
+        auto_increment = bool(first_input(auto_increment, True))
+        save_output = bool(first_input(save_output, True))
+        save_metadata = bool(first_input(save_metadata, True))
 
         metadata = _collect_metadata(cls) if save_metadata else {}
 

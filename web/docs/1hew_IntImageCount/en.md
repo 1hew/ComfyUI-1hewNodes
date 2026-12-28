@@ -20,6 +20,7 @@
 - Validity check: disconnected values, empty tensors, and all-zero / black images are ignored.
 - Batch-compatible: batched image inputs are checked and counted frame by frame.
 - List-aware: list outputs are flattened, and each image/frame is checked independently.
+- Whole-list input: the node declares `is_input_list`, so it receives upstream lists whole (including empty lists) and lists on dynamic ports without per-item mapping errors.
 
 ## Typical Usage
 

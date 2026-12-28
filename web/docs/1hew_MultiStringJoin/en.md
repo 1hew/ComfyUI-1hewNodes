@@ -11,7 +11,7 @@
 | `separator` | - | STRING | `\n` | - | Join separator; supports escapes `\n`, `\t`, `\r`. |
 | `input` | - | STRING | `` | - | Value to substitute into `{input}` placeholders. |
 | `string_1` | optional | STRING | - | - | First string (socket only, no text box).
-| `string_2…string_N` | optional | STRING | - | - | Additional strings recognized by numeric suffix ordering.
+| `string_2…string_N` | optional | STRING/LIST | - | - | Additional strings or string lists recognized by numeric suffix ordering.
 
 ## Outputs
 
@@ -26,6 +26,7 @@
 - Comment filtering: removes `#` comments and respects `'''`/`"""` block quotes with stateful parsing.
 - Empty-line filtering: optional removal after trimming.
 - Separator decoding: interprets escape sequences for clean joins.
+- Whole-list input: the node declares `is_input_list`; `string_*` ports accept string lists (e.g. `Load Zip`'s `text` output). Lists expand in order into multiple parts for filtering and joining, with the separator also placed between list items; empty lists and `None` are skipped. Boolean, separator, and `input` widgets are unwrapped automatically.
 
 ## Typical Usage
 

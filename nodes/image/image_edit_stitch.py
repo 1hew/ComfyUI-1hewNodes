@@ -12,6 +12,12 @@ from ...utils._image_ops import (
     parse_spacing_color,
     resolve_pad_fill,
 )
+from ...utils._list_inputs import first_input
+from ...utils._media_batch_ops import (
+    image_input_to_batch,
+    iter_tensors,
+    mask_input_to_batch,
+)
 
 
 class ImageEditStitch(io.ComfyNode):
@@ -25,6 +31,7 @@ class ImageEditStitch(io.ComfyNode):
             node_id="1hew_ImageEditStitch",
             display_name="Image Edit Stitch",
             category="1hewNodes/image",
+            is_input_list=True,
             inputs=[
                 io.Image.Input("reference_image"),
                 io.Image.Input("edit_image"),
@@ -45,15 +52,23 @@ class ImageEditStitch(io.ComfyNode):
     @classmethod
     async def execute(
         cls,
-        reference_image: torch.Tensor | None,
-        edit_image: torch.Tensor | None,
-        edit_image_position: str,
-        match_edit_size: bool,
-        spacing: int,
-        spacing_color: str,
-        pad_color: str,
+        reference_image: torch.Tensor | None = None,
+        edit_image: torch.Tensor | None = None,
+        edit_image_position: str = "right",
+        match_edit_size: bool = False,
+        spacing: int = 0,
+        spacing_color: str = "1.0",
+        pad_color: str = "1.0",
         edit_mask: torch.Tensor | None = None,
     ) -> io.NodeOutput:
+        edit_image_position = first_input(edit_image_position, "right")
+        match_edit_size = bool(first_input(match_edit_size, False))
+        spacing = int(first_input(spacing, 0))
+        spacing_color = first_input(spacing_color, "1.0")
+        pad_color = first_input(pad_color, "1.0")
+        reference_image = image_input_to_batch(reference_image)
+        edit_image = image_input_to_batch(edit_image)
+        edit_mask = mask_input_to_batch(edit_mask)
         # 检查输入
         if reference_image is None and edit_image is None:
             default_image = torch.ones((1, 512, 512, 3), dtype=torch.float32)
@@ -472,33 +487,49 @@ class ImageEditStitch(io.ComfyNode):
     @classmethod
     def validate_inputs(
         cls,
-        reference_image: torch.Tensor | None,
-        edit_image: torch.Tensor | None,
-        edit_image_position: str,
-        match_edit_size: bool,
-        spacing: int,
-        spacing_color: str,
-        pad_color: str,
+        reference_image: torch.Tensor | None = None,
+        edit_image: torch.Tensor | None = None,
+        edit_image_position: str = "right",
+        match_edit_size: bool = False,
+        spacing: int = 0,
+        spacing_color: str = "1.0",
+        pad_color: str = "1.0",
         edit_mask: torch.Tensor | None = None,
     ):
+        edit_image_position = first_input(edit_image_position, "right")
         if edit_image_position not in {"top", "bottom", "left", "right"}:
             return "invalid edit_image_position"
-        if spacing < 0:
+        try:
+            spacing_value = int(first_input(spacing, 0))
+        except (TypeError, ValueError):
+            return "invalid spacing"
+        if spacing_value < 0:
             return "invalid spacing"
         return True
 
     @classmethod
+    def _count_batch(cls, value):
+        if isinstance(value, torch.Tensor):
+            return int(value.shape[0])
+        return sum(int(tensor.shape[0]) for tensor in iter_tensors(value))
+
+    @classmethod
     def fingerprint_inputs(
         cls,
-        reference_image: torch.Tensor | None,
-        edit_image: torch.Tensor | None,
-        edit_image_position: str,
-        match_edit_size: bool,
-        spacing: int,
-        spacing_color: str,
-        pad_color: str,
+        reference_image: torch.Tensor | None = None,
+        edit_image: torch.Tensor | None = None,
+        edit_image_position: str = "right",
+        match_edit_size: bool = False,
+        spacing: int = 0,
+        spacing_color: str = "1.0",
+        pad_color: str = "1.0",
         edit_mask: torch.Tensor | None = None,
     ):
-        rb = int(reference_image.shape[0]) if isinstance(reference_image, torch.Tensor) else 0
-        eb = int(edit_image.shape[0]) if isinstance(edit_image, torch.Tensor) else 0
-        return f"rb={rb}|eb={eb}|pos={edit_image_position}|match={match_edit_size}|sp={spacing}|sc={spacing_color}|pc={pad_color}"
+        rb = cls._count_batch(reference_image)
+        eb = cls._count_batch(edit_image)
+        position = first_input(edit_image_position, "right")
+        match = bool(first_input(match_edit_size, False))
+        spacing_value = first_input(spacing, 0)
+        spacing_color_value = first_input(spacing_color, "1.0")
+        pad_color_value = first_input(pad_color, "1.0")
+        return f"rb={rb}|eb={eb}|pos={position}|match={match}|sp={spacing_value}|sc={spacing_color_value}|pc={pad_color_value}"

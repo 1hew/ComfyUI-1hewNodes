@@ -691,17 +691,22 @@ export function installVideoPreviewLayout({
         return maxPreviewHeight;
     };
 
+    const getDesiredWidgetHeight = () => {
+        const width = node.size[0];
+        let desiredWidgetHeight = width * videoWidget.aspectRatio + 24;
+        const maxPreviewHeight = getMaxPreviewHeight();
+        if (maxPreviewHeight && isFinite(maxPreviewHeight)) {
+            desiredWidgetHeight = Math.min(desiredWidgetHeight, maxPreviewHeight);
+        }
+        return desiredWidgetHeight;
+    };
+
     const autoSizeToContent = ({ allowShrink = false } = {}) => {
         if (!videoWidget.aspectRatio) {
             return;
         }
 
-        const width = node.size[0];
-        let desiredWidgetHeight = width * videoWidget.aspectRatio + 20;
-        const maxPreviewHeight = getMaxPreviewHeight();
-        if (maxPreviewHeight && isFinite(maxPreviewHeight)) {
-            desiredWidgetHeight = Math.min(desiredWidgetHeight, maxPreviewHeight);
-        }
+        const desiredWidgetHeight = getDesiredWidgetHeight();
 
         let desiredHeight;
         if (Number.isFinite(videoWidget.last_y)) {
@@ -757,37 +762,80 @@ export function installVideoPreviewLayout({
     node._comfy1hewLastPreviewVideoNodeWidth ??= node.size?.[0];
 
     const updateLayout = () => {
-        if (container.dataset.comfy1hewForceHidden === "1") {
-            container.style.height = "0px";
-            container.style.display = "none";
-            return;
-        }
-        if (!videoWidget.aspectRatio) {
-            container.style.height = "0px";
-            container.style.display = "none";
-            return;
-        }
-        container.style.display = "flex";
-
-        let availableHeight;
-        if (Number.isFinite(videoWidget?.last_y)) {
-            availableHeight = node.size[1] - videoWidget.last_y - 15;
+        let nextDisplay = "flex";
+        let nextHeight = 0;
+        if (
+            container.dataset.comfy1hewForceHidden !== "1"
+            && videoWidget.aspectRatio
+        ) {
+            if (Number.isFinite(videoWidget?.last_y)) {
+                nextHeight = node.size[1] - videoWidget.last_y - 15;
+            } else {
+                nextHeight = getDesiredWidgetHeight();
+            }
+            const maxPreviewHeight = getMaxPreviewHeight();
+            if (maxPreviewHeight && isFinite(maxPreviewHeight)) {
+                nextHeight = Math.min(nextHeight, maxPreviewHeight);
+            }
+            if (nextHeight < 0) {
+                nextHeight = 0;
+            }
         } else {
-            const width = node.size[0];
-            availableHeight = width * videoWidget.aspectRatio + 20;
+            nextDisplay = "none";
         }
-
-        const maxPreviewHeight = getMaxPreviewHeight();
-        if (maxPreviewHeight && isFinite(maxPreviewHeight)) {
-            availableHeight = Math.min(availableHeight, maxPreviewHeight);
+        const nextHeightValue = `${nextHeight}px`;
+        const changed = container.style.display !== nextDisplay
+            || container.style.height !== nextHeightValue;
+        container.style.display = nextDisplay;
+        container.style.height = nextHeightValue;
+        if (changed) {
+            app.graph.setDirtyCanvas(true, true);
         }
+    };
 
-        if (availableHeight < 0) {
-            availableHeight = 0;
+    // LiteGraph only knows where the DOM widget sits (`last_y`) after the
+    // node has been drawn and its widgets arranged. On a freshly opened
+    // workflow that position can still move after the first auto-size pass,
+    // which used to leave the preview (video + info row) sticking out below
+    // the node. Re-sync once `last_y` settles: grow the node when it is too
+    // short and recompute the container height.
+    const syncLayoutFromDraw = () => {
+        const lastY = videoWidget?.last_y;
+        if (!Number.isFinite(lastY)) {
+            return;
         }
-        container.style.height = `${availableHeight}px`;
+        const previousY = node._comfy1hewLastPreviewDrawY;
+        if (Number.isFinite(previousY) && Math.abs(previousY - lastY) < 0.5) {
+            return;
+        }
+        node._comfy1hewLastPreviewDrawY = lastY;
+        if (
+            container.dataset.comfy1hewForceHidden === "1"
+            || !videoWidget.aspectRatio
+        ) {
+            return;
+        }
+        const desiredHeight = lastY + getDesiredWidgetHeight();
+        if (node.size[1] + 1 < desiredHeight) {
+            node._comfy1hewInternalVideoPreviewResize = true;
+            try {
+                node.setSize([node.size[0], desiredHeight]);
+            } finally {
+                node._comfy1hewInternalVideoPreviewResize = false;
+            }
+        }
+        updateLayout();
+    };
 
-        app.graph.setDirtyCanvas(true, true);
+    const originalOnDrawForeground = node.onDrawForeground;
+    node.onDrawForeground = function (ctx) {
+        const r = originalOnDrawForeground
+            ? originalOnDrawForeground.apply(this, arguments)
+            : undefined;
+        try {
+            syncLayoutFromDraw();
+        } catch {}
+        return r;
     };
 
     const originalOnResize = node.onResize;

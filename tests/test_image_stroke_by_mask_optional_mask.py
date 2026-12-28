@@ -179,3 +179,25 @@ def test_center_stroke_straddles_boundary():
     assert float(mask[0, 8, 8]) == 0.0  # center untouched
     assert float(image[0, 8, 4, 3]) == 1.0  # alpha extends with outer half
     assert float(image[0, 3, 8, 3]) == 0.0  # beyond outer half stays transparent
+
+
+def test_hex_stroke_color_with_and_without_hash():
+    for color in ("ff0000", "FF0000", "#ff0000", "f00", "#f00"):
+        assert NODE.parse_color(color) == (255, 0, 0) == NODE.parse_color(
+            color.strip().upper()
+        )
+    assert NODE.parse_color("#00ff00") == (0, 255, 0)
+    assert NODE.parse_color("0000ff") == (0, 0, 255)
+    # Non-hex inputs keep their previous meaning.
+    assert NODE.parse_color("0.5") == (127, 127, 127)
+    assert NODE.parse_color("red") == (255, 0, 0)
+    assert NODE.parse_color("255, 0, 0") == (255, 0, 0)
+
+    image, _ = _run(
+        image=_rgba_image(),
+        stroke_width=2,
+        stroke_color="ff0000",
+    )
+    ring = image[0, 8, 4]
+    assert torch.allclose(ring[:3], torch.tensor([1.0, 0.0, 0.0]))
+    assert float(ring[3]) == 1.0

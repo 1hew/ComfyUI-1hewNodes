@@ -1,5 +1,8 @@
 from comfy_api.latest import io
 
+from ...utils._list_inputs import first_input, flatten_list_input
+
+
 class MultiStringJoin(io.ComfyNode):
     @classmethod
     def define_schema(cls):
@@ -7,6 +10,8 @@ class MultiStringJoin(io.ComfyNode):
             node_id="1hew_MultiStringJoin",
             display_name="Multi String Join",
             category="1hewNodes/multi",
+            is_input_list=True,
+            accept_all_inputs=True,
             inputs=[
                 io.Boolean.Input("filter_empty_line", default=False),
                 io.Boolean.Input("filter_comment", default=False),
@@ -103,12 +108,16 @@ class MultiStringJoin(io.ComfyNode):
     @classmethod
     async def execute(
         cls,
-        filter_empty_line,
-        filter_comment,
-        separator,
-        input,
+        filter_empty_line=None,
+        filter_comment=None,
+        separator=None,
+        input=None,
         **kwargs,
     ) -> io.NodeOutput:
+        filter_empty_line = bool(first_input(filter_empty_line, False))
+        filter_comment = bool(first_input(filter_comment, False))
+        input = first_input(input, "")
+        separator = first_input(separator, "\\n")
         sep = "" if separator is None else str(separator)
         sep = (
             sep.replace("\\n", "\n")
@@ -126,17 +135,15 @@ class MultiStringJoin(io.ComfyNode):
 
         parts = []
         for _, key in ordered:
-            val = kwargs.get(key)
-            if val is None:
-                continue
-            parsed = cls._parse_text_with_input(
-                val,
-                input,
-                filter_comment,
-                filter_empty_line,
-            )
-            if parsed.strip():
-                parts.append(parsed)
+            for val in flatten_list_input(kwargs.get(key)):
+                parsed = cls._parse_text_with_input(
+                    val,
+                    input,
+                    filter_comment,
+                    filter_empty_line,
+                )
+                if parsed.strip():
+                    parts.append(parsed)
 
         result = sep.join(parts)
         safe_input = "" if input is None else str(input)

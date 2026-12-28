@@ -37,9 +37,12 @@ class MultiSwitchSelect(io.ComfyNode):
             node_id="1hew_MultiSwitchSelect",
             display_name="Multi Switch Select",
             category="1hewNodes/logic",
+            is_input_list=True,
             inputs=inputs,
             outputs=[
-                io.Custom("*").Output(display_name=f"output_{i}")
+                io.Custom("*").Output(
+                    display_name=f"output_{i}", is_output_list=True
+                )
                 for i in range(1, cls.SELECT_MAX + 1)
             ],
         )
@@ -52,22 +55,68 @@ class MultiSwitchSelect(io.ComfyNode):
         # accepts both integers and index-list strings.
         return True
 
+    @staticmethod
+    def _is_unresolved(value):
+        if value is None:
+            return True
+        if isinstance(value, (list, tuple)) and len(value) > 0:
+            return all(item is None for item in value)
+        return False
+
+    @staticmethod
+    def _normalize_select(select):
+        # is_input_list wraps a widget/linked scalar in a one-item slot list.
+        if (
+            isinstance(select, (list, tuple))
+            and len(select) == 1
+            and select[0] is not None
+        ):
+            return select[0]
+        return select
+
     @classmethod
-    def check_lazy_status(cls, select, **kwargs):
+    def check_lazy_status(cls, select=None, **kwargs):
+        select = cls._normalize_select(select)
         size = cls._connected_size(kwargs)
         # Request every selected input that is connected but not resolved yet.
         # Unconnected ports must be skipped: requesting one raises NodeInputError.
         return [
             key
             for key in cls._selected_keys(select, size)
-            if key in kwargs and kwargs.get(key) is None
+            if key in kwargs and cls._is_unresolved(kwargs.get(key))
         ]
 
+    @staticmethod
+    def _lane(value):
+        if value is None:
+            return [None]
+        if isinstance(value, (list, tuple)):
+            return list(value)
+        return [value]
+
+    @staticmethod
+    def _broadcast_lane(lane, size):
+        if not lane:
+            return [None] * size
+        return [lane[i] if i < len(lane) else lane[-1] for i in range(size)]
+
     @classmethod
-    async def execute(cls, select, **kwargs) -> io.NodeOutput:
-        results = [None] * cls.SELECT_MAX
-        for index in cls._selected_indices(select, cls._connected_size(kwargs)):
-            results[index - 1] = kwargs.get(f"input_{index}")
+    async def execute(cls, select=None, **kwargs) -> io.NodeOutput:
+        select = cls._normalize_select(select)
+        selected = cls._selected_indices(select, cls._connected_size(kwargs))
+        lanes = {}
+        for index in selected:
+            key = f"input_{index}"
+            if key in kwargs:
+                lanes[index] = cls._lane(kwargs.get(key))
+        size = max((len(lane) for lane in lanes.values()), default=1) if lanes else 1
+        results = []
+        for index in range(1, cls.SELECT_MAX + 1):
+            if index in selected:
+                lane = lanes.get(index, [None])
+                results.append(cls._broadcast_lane(lane, size))
+            else:
+                results.append([None] * size)
         return io.NodeOutput(*results)
 
     @classmethod

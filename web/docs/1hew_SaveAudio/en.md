@@ -6,10 +6,10 @@
 
 | Name | Port | Type | Default | Range | Description |
 | ---- | ---- | ---- | ------- | ----- | ----------- |
-| `audio` | optional | AUDIO | - | - | Audio to save (`waveform` shaped `[batch, channels, samples]` plus `sample_rate`); when absent, the node finishes with an empty output. |
+| `audio` | optional | AUDIO | - | - | Audio to save (`waveform` shaped `[batch, channels, samples]` plus `sample_rate`); accepts a single audio or an AUDIO list (list items are saved one by one); when absent (unconnected or an empty list) the node finishes with an empty output and clears the preview. |
 | `filename` | - | STRING | `audio/ComfyUI` | - | Save prefix passed to ComfyUI path generation; typically supports date placeholders (e.g. `%date:yyyy-MM-dd%`). |
 | `format` | - | COMBO | `mp3` | `flac` / `wav` / `mp3` / `opus` | Save format; defaults to mp3 (320 kbps, lossy) — choose flac / wav for lossless archiving; mp3 / opus are resampled when the encoder does not support the source rate. |
-| `auto_increment` | - | BOOLEAN | `true` | - | When `true`, creates a new numbered file; when `false`, uses a fixed filename and overwrites it. |
+| `auto_increment` | - | BOOLEAN | `true` | - | When `true`, creates a new numbered file; when `false`, uses a fixed filename and overwrites it (from the 2nd AUDIO list item onward `_001`, `_002` suffixes are appended). |
 | `save_output` | - | BOOLEAN | `true` | - | Save to output directory when enabled; save to the temp directory when disabled. |
 | `save_metadata` | - | BOOLEAN | `true` | - | Write prompt/workflow metadata into the audio container when enabled. |
 
@@ -21,7 +21,8 @@
 
 ## Features
 
-- Empty-input pass-through: an unconnected `audio` port, a `None` value, or an empty `waveform` / `sample_rate` returns an empty output without creating files, and sends an empty audio list so the frontend clears any player left over from the previous run.
+- Empty-input pass-through: an unconnected `audio` port, a `None` value, an empty list, or an empty `waveform` / `sample_rate` returns an empty output without creating files, and sends an empty audio list so the frontend clears any player left over from the previous run.
+- List input: the `audio` port receives either a single audio or an AUDIO list as a whole; list items are saved one by one (invalid items are skipped), returning all players and a multi-line `file_path` in one call, so an empty list no longer raises `IndexError`.
 - Batch splitting: the `waveform` batch dimension is written one file per item; in fixed-name mode the second file onward gets `_001`, `_002` suffixes.
 - Channels: mono and stereo are supported; more channels raise a clear error instead of writing a broken file.
 - Sample rates: flac / wav keep the source rate; mp3 / opus snap to the nearest encoder-supported rate and resample.

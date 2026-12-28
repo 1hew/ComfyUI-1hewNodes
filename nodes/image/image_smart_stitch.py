@@ -10,6 +10,7 @@ from comfy_api.latest import io
 from PIL import Image
 
 from ...utils._image_ops import pad_color_is_transparent, parse_spacing_color
+from ...utils._list_inputs import first_input
 
 
 def _as_int(value, name: str) -> int:
@@ -72,6 +73,8 @@ class ImageSmartStitch(io.ComfyNode):
             node_id="1hew_ImageSmartStitch",
             display_name="Image Smart Stitch",
             category="1hewNodes/image",
+            is_input_list=True,
+            accept_all_inputs=True,
             inputs=[
                 io.Image.Input("image_1"),
                 io.Image.Input("image_2", optional=True),
@@ -95,15 +98,20 @@ class ImageSmartStitch(io.ComfyNode):
     @classmethod
     async def execute(
         cls,
-        image_1: torch.Tensor,
-        aspect_ratio: str = "1:1",
-        align: str = "center",
-        spacing: int = 0,
-        background_color: str = "1.0",
-        reorder: bool = False,
-        image_2: torch.Tensor | None = None,
+        image_1=None,
+        aspect_ratio=None,
+        align=None,
+        spacing=None,
+        background_color=None,
+        reorder=None,
+        image_2=None,
         **kwargs,
     ) -> io.NodeOutput:
+        aspect_ratio = first_input(aspect_ratio, "1:1")
+        align = first_input(align, "center")
+        spacing = first_input(spacing, 0)
+        background_color = first_input(background_color, "1.0")
+        reorder = first_input(reorder, False)
         ordered: list[tuple[int, object]] = []
         if image_1 is not None:
             ordered.append((1, image_1))

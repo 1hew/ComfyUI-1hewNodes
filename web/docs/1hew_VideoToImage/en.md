@@ -1,28 +1,29 @@
 # Video to Image - Extract image and video metadata
 
-**Node Purpose:** `Video to Image` extracts image frames, audio, FPS, and frame count from a ComfyUI `VIDEO` object.
+**Node Purpose:** `Video to Image` extracts image frames, audio, FPS, and frame count from a ComfyUI `VIDEO` object (a single video or a video list), returning one list entry per video.
 
 ## Inputs
 
 | Name | Port | Type | Default | Range | Description |
 | ---- | ---- | ---- | ------- | ----- | ----------- |
-| `video` | optional | VIDEO | - | - | Input ComfyUI video object. |
+| `video` | optional | VIDEO/LIST | - | - | Input ComfyUI video object or video list (e.g. `Load Zip`'s `video` output). |
 
 ## Outputs
 
 | Name | Type | Description |
 |------|------|-------------|
-| `image` | IMAGE | Image frames from the video as an image batch. |
-| `audio` | AUDIO | Audio data from the video, when available. |
-| `fps` | FLOAT | Frame rate of the video. |
-| `frame_count` | INT | Number of image frames in the output batch. |
+| `image` | IMAGE_LIST | Image frame batch for each video, in input order. |
+| `audio` | AUDIO_LIST | Audio data for each video. |
+| `fps` | FLOAT_LIST | Frame rate for each video. |
+| `frame_count` | INT_LIST | Number of image frames batch for each video. |
 
 ## Features
 
 - Extracts image frames without decoding the video again.
 - Preserves the image batch, audio data, and frame rate provided by the video object.
-- Reports the number of frames in the image output.
-- Returns empty outputs when no video or valid frames are available.
+- List batching: `video` accepts a single video or a list; every output is a list aligned one-to-one with the input, and an empty list or unconnected video returns four empty lists.
+- A single video now emits a one-item list; non-list downstream nodes auto-map per item, matching the old single-video behavior.
+- When a video has no valid frames, its `image` is `None` and `fps` / `frame_count` are `0.0` / `0`.
 
 ## Typical Usage
 

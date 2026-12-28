@@ -75,7 +75,11 @@ def _load_node(directory):
     )
     ui = types.SimpleNamespace(
         PreviewVideo=lambda values: values,
-        SavedResult=lambda *values: values,
+        SavedResult=lambda filename, subfolder, folder_type: {
+            "filename": filename,
+            "subfolder": subfolder,
+            "type": folder_type,
+        },
     )
     latest = types.ModuleType("comfy_api.latest")
     latest.io = io
@@ -137,16 +141,174 @@ class SaveVideoByImageOptionalImageTests(unittest.TestCase):
     def test_unconnected_image_returns_empty_output(self):
         result = self._execute()
         self.assertEqual(result.values, ())
+        self.assertEqual(result.ui, {"video": []})
         self.assertEqual(os.listdir(self.temp.name), [])
 
     def test_zero_frame_batch_returns_empty_output(self):
         result = self._execute(image=torch.zeros((0, 8, 8, 3), dtype=torch.float32))
         self.assertEqual(result.values, ())
+        self.assertEqual(result.ui, {"video": []})
         self.assertEqual(os.listdir(self.temp.name), [])
 
     def test_bare_execute_call_does_not_raise(self):
         result = asyncio.run(self.module.SaveVideoByImage.execute())
         self.assertEqual(result.values, ())
+
+    def test_schema_receives_inputs_as_list(self):
+        schema = self.module.SaveVideoByImage.define_schema()
+        self.assertIs(schema.get("is_input_list"), True)
+
+    def test_empty_image_list_returns_empty_output(self):
+        result = self._execute(image=[])
+        self.assertEqual(result.values, ())
+        self.assertEqual(result.ui, {"video": []})
+        self.assertEqual(os.listdir(self.temp.name), [])
+
+    def test_none_wrapped_image_list_returns_empty_output(self):
+        result = self._execute(image=(None,))
+        self.assertEqual(result.values, ())
+        self.assertEqual(result.ui, {"video": []})
+        self.assertEqual(os.listdir(self.temp.name), [])
+
+    def test_saved_video_returns_video_gallery_payload(self):
+        result = self._execute(
+            image=torch.zeros((3, 8, 12, 3), dtype=torch.float32),
+            fps=4.0,
+            filename="clip",
+            auto_increment=False,
+            save_metadata=False,
+        )
+        expected_path = os.path.abspath(os.path.join(self.temp.name, "clip.mp4"))
+        self.assertEqual(result.values, (expected_path,))
+        self.assertEqual(list(result.ui.keys()), ["video"])
+        entries = result.ui["video"]
+        self.assertEqual(len(entries), 1)
+        entry = entries[0]
+        self.assertEqual(entry["filename"], "clip.mp4")
+        self.assertEqual(entry["subfolder"], "")
+        self.assertEqual(entry["type"], "output")
+        self.assertEqual(entry["path"], expected_path)
+        self.assertEqual(entry["download_path"], expected_path)
+        self.assertIs(entry["has_alpha"], False)
+        self.assertEqual(
+            entry["metadata"],
+            {
+                "width": 12,
+                "height": 8,
+                "fps": 4.0,
+                "frame_count": 3,
+                "duration": 0.75,
+            },
+        )
+
+    def test_alpha_video_preview_points_at_temp_webm(self):
+        result = self._execute(
+            image=torch.zeros((2, 8, 8, 4), dtype=torch.float32),
+            fps=8.0,
+            filename="alpha",
+            auto_increment=False,
+            save_output=True,
+            save_metadata=False,
+        )
+        entry = result.ui["video"][0]
+        self.assertEqual(entry["filename"], "alpha.webm")
+        self.assertEqual(entry["type"], "temp")
+        self.assertTrue(entry["path"].endswith("alpha.webm"))
+        self.assertTrue(entry["download_path"].endswith("alpha.mov"))
+        self.assertIs(entry["has_alpha"], True)
+        self.assertEqual(entry["metadata"]["frame_count"], 2)
+        self.assertEqual(entry["metadata"]["fps"], 8.0)
+
+    def test_wrapped_batch_and_frame_list_merge_into_one_video(self):
+        import av
+
+        frame = torch.zeros((1, 8, 8, 3), dtype=torch.float32)
+        cases = {
+            "wrapped_batch": ([torch.zeros((2, 8, 8, 3), dtype=torch.float32)], 2),
+            "frame_list": ([frame, frame, frame], 3),
+        }
+        for name, (image, expected_frames) in cases.items():
+            with self.subTest(name=name):
+                result = self._execute(
+                    image=image,
+                    fps=8.0,
+                    filename=name,
+                    auto_increment=False,
+                    save_metadata=False,
+                )
+                self.assertEqual(len(result.values), 1)
+                path = os.path.join(self.temp.name, f"{name}.mp4")
+                self.assertTrue(os.path.isfile(path))
+                with av.open(path) as container:
+                    frames = sum(1 for _ in container.decode(video=0))
+                self.assertEqual(frames, expected_frames)
+
+    def test_image_list_with_different_sizes_pads_to_largest(self):
+        import av
+
+        small = torch.zeros((1, 8, 8, 3), dtype=torch.float32)
+        large = torch.zeros((1, 10, 12, 3), dtype=torch.float32)
+        result = self._execute(
+            image=[small, large],
+            fps=8.0,
+            filename="mixed",
+            auto_increment=False,
+            save_metadata=False,
+        )
+        self.assertEqual(len(result.values), 1)
+        path = os.path.join(self.temp.name, "mixed.mp4")
+        with av.open(path) as container:
+            stream = container.streams.video[0]
+            self.assertEqual((stream.height, stream.width), (10, 12))
+            self.assertEqual(sum(1 for _ in container.decode(video=0)), 2)
+
+    def test_wrapped_widget_inputs_are_unwrapped(self):
+        import av
+
+        result = asyncio.run(
+            self.module.SaveVideoByImage.execute(
+                image=[torch.zeros((2, 8, 8, 3), dtype=torch.float32)],
+                fps=[8.0],
+                filename=["wrapped"],
+                auto_increment=[False],
+                save_output=[True],
+                save_metadata=[False],
+            )
+        )
+        self.assertEqual(len(result.values), 1)
+        path = os.path.join(self.temp.name, "wrapped.mp4")
+        self.assertTrue(os.path.isfile(path))
+        with av.open(path) as container:
+            self.assertEqual(sum(1 for _ in container.decode(video=0)), 2)
+
+    def test_none_wrapped_widgets_fall_back_to_defaults(self):
+        result = asyncio.run(
+            self.module.SaveVideoByImage.execute(
+                image=[torch.zeros((1, 8, 8, 3), dtype=torch.float32)],
+                fps=[None],
+                filename=[None],
+                auto_increment=[None],
+                save_output=[None],
+                save_metadata=[None],
+            )
+        )
+        self.assertEqual(len(result.values), 1)
+        self.assertEqual(os.listdir(self.temp.name), ["ComfyUI_00001_.mp4"])
+
+    def test_direct_3d_tensor_is_a_single_frame(self):
+        import av
+
+        result = self._execute(
+            image=torch.zeros((8, 8, 3), dtype=torch.float32),
+            fps=8.0,
+            filename="single3d",
+            auto_increment=False,
+            save_metadata=False,
+        )
+        self.assertEqual(len(result.values), 1)
+        path = os.path.join(self.temp.name, "single3d.mp4")
+        with av.open(path) as container:
+            self.assertEqual(sum(1 for _ in container.decode(video=0)), 1)
 
 
 if __name__ == "__main__":

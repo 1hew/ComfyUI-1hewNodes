@@ -22,6 +22,7 @@ from ...utils._file_ops import (
     sanitize_filename_prefix,
     split_prefix_to_dir_and_stem,
 )
+from ...utils._list_inputs import first_input, list_input_items
 
 _PATH_LOCK: Optional[asyncio.Lock] = None
 
@@ -44,6 +45,10 @@ def _tensor_to_pil(image_tensor: torch.Tensor) -> Image.Image:
 
 
 def _to_batch(image: torch.Tensor) -> torch.Tensor:
+    if not isinstance(image, torch.Tensor):
+        raise ValueError(
+            "Save Image expects IMAGE tensor with shape [B,H,W,C] or [H,W,C]."
+        )
     if image.ndim == 4:
         return image
     if image.ndim == 3:
@@ -100,8 +105,15 @@ class SaveImage(io.ComfyNode):
             node_id="1hew_SaveImage",
             display_name="Save Image",
             category="1hewNodes/io",
+            # 列表输入（如 Load Zip 的 image 输出）必须整包接收：否则空列表会让
+            # ComfyUI 逐项映射取 v[-1] 抛 IndexError，中止整条 prompt。
+            is_input_list=True,
             inputs=[
-                io.Image.Input("image", optional=True),
+                io.Image.Input(
+                    "image",
+                    optional=True,
+                    tooltip="要保存的图像；接列表输出（如 Load Zip）时逐项保存；为空或空列表时直接通过。",
+                ),
                 io.String.Input("filename", default="image/ComfyUI"),
                 io.Boolean.Input(
                     "auto_increment",
@@ -131,8 +143,16 @@ class SaveImage(io.ComfyNode):
         save_output: bool = True,
         save_metadata: bool = True,
     ) -> io.NodeOutput:
-        if image is None:
-            return io.NodeOutput()
+        images = list_input_items(image)
+        if not images:
+            # 空 UI 让前端清空上一次的图片预览。
+            return io.NodeOutput(ui=ui.SavedImages([]))
+
+        filename_value = first_input(filename, "")
+        filename = "" if filename_value is None else str(filename_value)
+        auto_increment = bool(first_input(auto_increment, True))
+        save_output = bool(first_input(save_output, True))
+        save_metadata = bool(first_input(save_metadata, True))
 
         folder_type = io.FolderType.output
         safe_filename_prefix = sanitize_filename_prefix(filename, "image")
@@ -151,27 +171,35 @@ class SaveImage(io.ComfyNode):
         effective_cls = cls if save_metadata else _NoMetadataNode
 
         if not save_output:
+            results: list = []
             async with _PATH_LOCK:
-                results = ui.ImageSaveHelper.save_images(
-                    image,
-                    filename_prefix=safe_filename_prefix,
-                    folder_type=io.FolderType.temp,
-                    cls=effective_cls,
-                    compress_level=4,
-                )
+                for item in images:
+                    results.extend(
+                        ui.ImageSaveHelper.save_images(
+                            _to_batch(item),
+                            filename_prefix=safe_filename_prefix,
+                            folder_type=io.FolderType.temp,
+                            cls=effective_cls,
+                            compress_level=4,
+                        )
+                    )
             return io.NodeOutput("", ui=ui.SavedImages(results))
 
         use_helper = (not is_absolute_like(filename)) and bool(auto_increment)
 
         if use_helper:
+            results = []
             async with _PATH_LOCK:
-                results = ui.ImageSaveHelper.save_images(
-                    image,
-                    filename_prefix=safe_filename_prefix,
-                    folder_type=folder_type,
-                    cls=effective_cls,
-                    compress_level=4,
-                )
+                for item in images:
+                    results.extend(
+                        ui.ImageSaveHelper.save_images(
+                            _to_batch(item),
+                            filename_prefix=safe_filename_prefix,
+                            folder_type=folder_type,
+                            cls=effective_cls,
+                            compress_level=4,
+                        )
+                    )
 
             file_paths = []
             if results:
@@ -188,7 +216,6 @@ class SaveImage(io.ComfyNode):
                     )
             return io.NodeOutput("\n".join(file_paths), ui=ui.SavedImages(results))
 
-        image_batch = _to_batch(image)
         metadata = _collect_png_text_metadata(cls) if save_metadata else {}
         pnginfo = _build_pnginfo(metadata)
 
@@ -211,28 +238,35 @@ class SaveImage(io.ComfyNode):
         os.makedirs(target_dir, exist_ok=True)
 
         file_paths: list[str] = []
+        preview_results: list = []
         async with _PATH_LOCK:
-            batch_count = int(image_batch.shape[0])
-            for i in range(batch_count):
-                pil_img = _tensor_to_pil(image_batch[i])
-                if auto_increment:
-                    out_path = _next_increment_path(target_dir, stem)
-                else:
-                    if i == 0:
+            frame_index = 0
+            for item in images:
+                image_batch = _to_batch(item)
+                for i in range(int(image_batch.shape[0])):
+                    pil_img = _tensor_to_pil(image_batch[i])
+                    if auto_increment:
+                        out_path = _next_increment_path(target_dir, stem)
+                    elif frame_index == 0:
                         out_path = os.path.join(target_dir, f"{stem}.png")
                     else:
-                        out_path = os.path.join(target_dir, f"{stem}_{i:03d}.png")
+                        out_path = os.path.join(
+                            target_dir, f"{stem}_{frame_index:03d}.png"
+                        )
+                    frame_index += 1
 
-                pil_img.save(out_path, format="PNG", compress_level=4, pnginfo=pnginfo)
-                file_paths.append(os.path.abspath(out_path))
+                    pil_img.save(out_path, format="PNG", compress_level=4, pnginfo=pnginfo)
+                    file_paths.append(os.path.abspath(out_path))
 
-            preview_results = ui.ImageSaveHelper.save_images(
-                image,
-                filename_prefix=_preview_filename_prefix(safe_filename_prefix),
-                folder_type=io.FolderType.temp,
-                cls=effective_cls,
-                compress_level=4,
-            )
+                preview_results.extend(
+                    ui.ImageSaveHelper.save_images(
+                        image_batch,
+                        filename_prefix=_preview_filename_prefix(safe_filename_prefix),
+                        folder_type=io.FolderType.temp,
+                        cls=effective_cls,
+                        compress_level=4,
+                    )
+                )
 
         return io.NodeOutput(
             "\n".join(file_paths),

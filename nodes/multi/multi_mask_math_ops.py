@@ -5,6 +5,9 @@ import numpy as np
 from PIL import Image
 import torch
 
+from ...utils._list_inputs import first_input
+from ...utils._media_batch_ops import flatten_mask_items
+
 
 class MultiMaskMathOps(io.ComfyNode):
     @classmethod
@@ -13,6 +16,8 @@ class MultiMaskMathOps(io.ComfyNode):
             node_id="1hew_MultiMaskMathOps",
             display_name="Multi Mask Math Ops",
             category="1hewNodes/multi",
+            is_input_list=True,
+            accept_all_inputs=True,
             inputs=[
                 io.Mask.Input("mask_1"),
                 io.Mask.Input("mask_2", optional=True),
@@ -23,11 +28,12 @@ class MultiMaskMathOps(io.ComfyNode):
 
     @classmethod
     async def execute(cls, mask_1=None, mask_2=None, operation=None, **kwargs):
-        masks = []
-        if mask_1 is not None:
-            masks.append(mask_1)
-        if mask_2 is not None:
-            masks.append(mask_2)
+        operation = first_input(operation, "or")
+        ports = []
+        for port in (mask_1, mask_2):
+            items = flatten_mask_items(port)
+            if items:
+                ports.append(items)
         ordered = []
         for k in kwargs.keys():
             if k.startswith("mask_"):
@@ -36,12 +42,12 @@ class MultiMaskMathOps(io.ComfyNode):
                     ordered.append((int(suf), k))
         ordered.sort(key=lambda x: x[0])
         for _, key in ordered:
-            val = kwargs.get(key)
-            if val is not None:
-                masks.append(val)
-        if not masks:
+            items = flatten_mask_items(kwargs.get(key))
+            if items:
+                ports.append(items)
+        if not ports:
             return io.NodeOutput(torch.zeros((0, 64, 64)))
-        batch_sizes = [m.shape[0] for m in masks]
+        batch_sizes = [len(items) for items in ports]
         max_batch_size = max(batch_sizes)
         concurrency = max(1, min(max_batch_size, os.cpu_count() or 1))
         sem = asyncio.Semaphore(concurrency)
@@ -49,7 +55,9 @@ class MultiMaskMathOps(io.ComfyNode):
         for b in range(max_batch_size):
             async def run_one(idx=b):
                 async with sem:
-                    items = [m[idx % s] for m, s in zip(masks, batch_sizes)]
+                    items = [
+                        port[idx % len(port)] for port in ports
+                    ]
                     return await asyncio.to_thread(
                         cls._math_many,
                         items,

@@ -11,6 +11,8 @@ from ...utils._image_ops import (
     parse_pad_color,
     parse_spacing_color,
 )
+from ...utils._list_inputs import first_input
+from ...utils._media_batch_ops import image_input_to_batch
 
 
 class MultiImageStitch(io.ComfyNode):
@@ -20,6 +22,8 @@ class MultiImageStitch(io.ComfyNode):
             node_id="1hew_MultiImageStitch",
             display_name="Multi Image Stitch",
             category="1hewNodes/multi",
+            is_input_list=True,
+            accept_all_inputs=True,
             inputs=[
                 io.Combo.Input("direction", options=["top", "bottom", "left", "right"], default="right"),
                 io.Boolean.Input("match_image_size", default=True),
@@ -35,13 +39,18 @@ class MultiImageStitch(io.ComfyNode):
     @classmethod
     async def execute(
         cls,
-        direction,
-        match_image_size,
-        spacing_width,
-        spacing_color,
-        pad_color,
+        direction=None,
+        match_image_size=None,
+        spacing_width=None,
+        spacing_color=None,
+        pad_color=None,
         **kwargs,
     ) -> io.NodeOutput:
+        direction = first_input(direction, "right")
+        match_image_size = bool(first_input(match_image_size, True))
+        spacing_width = int(first_input(spacing_width, 10))
+        spacing_color = first_input(spacing_color, "1.0")
+        pad_color = first_input(pad_color, "1.0")
         ordered = []
         for key in kwargs.keys():
             if key.startswith("image_"):
@@ -52,10 +61,10 @@ class MultiImageStitch(io.ComfyNode):
 
         images = []
         for _, key in ordered:
-            val = kwargs.get(key)
-            if val is None:
+            batch = image_input_to_batch(kwargs.get(key))
+            if batch is None:
                 continue
-            images.append(val.to(dtype=torch.float32).clamp(0.0, 1.0))
+            images.append(batch.to(dtype=torch.float32).clamp(0.0, 1.0))
 
         if not images:
             empty = torch.zeros((0, 64, 64, 3), dtype=torch.float32)

@@ -28,6 +28,7 @@ from ...utils._file_ops import (
     split_prefix_to_dir_and_stem,
     remove_file_with_retries,
 )
+from ...utils._list_inputs import first_input, list_input_items
 
 try:
     from comfy.utils import ProgressBar
@@ -191,8 +192,15 @@ class SaveVideo(io.ComfyNode):
             node_id="1hew_SaveVideo",
             display_name="Save Video",
             category="1hewNodes/io",
+            # 列表输入（如 Load Zip 的 video 输出）必须整包接收：否则空列表会让
+            # ComfyUI 逐项映射取 v[-1] 抛 IndexError，中止整条 prompt。
+            is_input_list=True,
             inputs=[
-                io.Video.Input("video", optional=True, tooltip="要保存的视频；为空时节点直接通过。"),
+                io.Video.Input(
+                    "video",
+                    optional=True,
+                    tooltip="要保存的视频；接列表输出（如 Load Zip）时逐项保存；为空或空列表时直接通过。",
+                ),
                 io.String.Input("filename", default="video/ComfyUI", tooltip="保存文件名或路径前缀；支持格式占位符（如 %date:yyyy-MM-dd%）。"),
                 io.Boolean.Input(
                     "auto_increment",
@@ -218,8 +226,16 @@ class SaveVideo(io.ComfyNode):
         save_output: bool = True,
         save_metadata: bool = True,
     ) -> io.NodeOutput:
-        if video is None:
-            return io.NodeOutput()
+        videos = list_input_items(video)
+        if not videos:
+            # 空 UI 让前端清空上一次的多视频预览。
+            return io.NodeOutput(ui={"video": []})
+
+        filename_value = first_input(filename, "")
+        filename = "" if filename_value is None else str(filename_value)
+        auto_increment = bool(first_input(auto_increment, True))
+        save_output = bool(first_input(save_output, True))
+        save_metadata = bool(first_input(save_metadata, True))
 
         output_dir = folder_paths.get_output_directory()
         output_type = io.FolderType.output
@@ -227,6 +243,53 @@ class SaveVideo(io.ComfyNode):
             output_dir = folder_paths.get_temp_directory()
             output_type = io.FolderType.temp
 
+        metadata_comment = None
+        if save_metadata and not args.disable_metadata:
+            metadata: dict[str, object] = {}
+            if cls.hidden.extra_pnginfo is not None:
+                metadata.update(cls.hidden.extra_pnginfo)
+            if cls.hidden.prompt is not None:
+                metadata["prompt"] = cls.hidden.prompt
+            if metadata:
+                metadata_comment = json.dumps(
+                    metadata,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
+
+        file_paths: list[str] = []
+        previews: list = []
+        for index, item in enumerate(videos):
+            file_path, preview = await cls._save_one(
+                item,
+                filename=filename,
+                auto_increment=auto_increment,
+                save_output=save_output,
+                save_metadata=save_metadata,
+                output_dir=output_dir,
+                output_type=output_type,
+                metadata_comment=metadata_comment,
+                index=index,
+            )
+            file_paths.append(file_path)
+            previews.append(preview)
+
+        return io.NodeOutput("\n".join(file_paths), ui={"video": previews})
+
+    @classmethod
+    async def _save_one(
+        cls,
+        video: VideoInput,
+        *,
+        filename: str,
+        auto_increment: bool,
+        save_output: bool,
+        save_metadata: bool,
+        output_dir: str,
+        output_type: io.FolderType,
+        metadata_comment: Optional[str],
+        index: int = 0,
+    ) -> tuple[str, object]:
         width, height = video.get_dimensions()
 
         path_attr = cls._coerce_path(getattr(video, "path", None))
@@ -331,7 +394,9 @@ class SaveVideo(io.ComfyNode):
                     )
 
                 os.makedirs(full_output_folder, exist_ok=True)
-                output_file = f"{filename}.{extension}"
+                # 非自动编号时多个视频按项加 _001 / _002 后缀，避免互相覆盖。
+                stem_name = filename if index == 0 else f"{filename}_{index:03d}"
+                output_file = f"{stem_name}.{extension}"
                 path = os.path.join(full_output_folder, output_file)
                 preview_file = output_file
                 preview_path = path
@@ -343,7 +408,7 @@ class SaveVideo(io.ComfyNode):
                         preview_subfolder,
                     )
                     os.makedirs(preview_dir, exist_ok=True)
-                    preview_file = f"{filename}.webm"
+                    preview_file = f"{stem_name}.webm"
                     preview_path = os.path.join(preview_dir, preview_file)
                     preview_subfolder = _relative_subfolder(
                         preview_path, folder_paths.get_temp_directory()
@@ -357,20 +422,6 @@ class SaveVideo(io.ComfyNode):
                 if not os.path.exists(preview_path):
                     with open(preview_path, "wb"):
                         pass
-
-        metadata_comment = None
-        if save_metadata and not args.disable_metadata:
-            metadata: dict[str, object] = {}
-            if cls.hidden.extra_pnginfo is not None:
-                metadata.update(cls.hidden.extra_pnginfo)
-            if cls.hidden.prompt is not None:
-                metadata["prompt"] = cls.hidden.prompt
-            if metadata:
-                metadata_comment = json.dumps(
-                    metadata,
-                    ensure_ascii=False,
-                    separators=(",", ":"),
-                )
 
         progress_steps = 1
         if has_alpha and preview_path != path:
@@ -452,11 +503,11 @@ class SaveVideo(io.ComfyNode):
         )
         if isinstance(preview, dict):
             # The custom "video" list lets the frontend render every preview
-            # when ComfyUI maps this node over a VIDEO list; the built-in
-            # PreviewVideo "images" payload only mounts images[0].
+            # when this node saves a VIDEO list; the built-in PreviewVideo
+            # "images" payload only mounts images[0].
             preview["path"] = file_path
             preview["has_alpha"] = bool(has_alpha)
-        return io.NodeOutput(file_path, ui={"video": [preview]})
+        return file_path, preview
 
     @staticmethod
     async def _remux_metadata(

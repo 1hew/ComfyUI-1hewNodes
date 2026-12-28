@@ -22,13 +22,21 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 ## 📜 Changelog
 
 **v4.8.0**
+- feat(image): Add two independent transparent canvas split nodes — `Image Sheet Split` (`nodes/image_crop/image_sheet_split.py`, node id `1hew_ImageSheetSplit`) and `Image Island Split` (`nodes/image_crop/image_island_split.py`, node id `1hew_ImageIslandSplit`) — ported from `ComfyUI-Transparent-Canvas-Split` into shared `utils/_canvas_split.py`. The grid type detects cuts from transparent gaps; `output_crop` selects tight crops around each cell's content or original-size layers at their original positions. The island type (`alpha_threshold`, `output_crop`) uses `spacing_scale` for the original Particle Reorder's relative spacing. Both support an optional `mask`, flatten batches into RGBA canvas lists, and ship with bilingual docs and tests.
+- fix(image): Colour parsing now accepts bare HEX values such as `ff0000` and `f00` (with or without `#`) across `Image Stroke by Mask`, `Image Solid`, `Mask to Image`, `Image Rotate with Mask`, `Image Mask Blend`, `Image Crop Square`, `Image Edge Crop/Pad`, `Image Batch Group`, `Image Resize Area`, `Image Plot`, and the shared helpers used by resize, stitch and alpha nodes (`utils/_image_ops.py`, `utils/_alpha_ops.py`), so bare HEX (including 3-digit shorthand) no longer falls back to white; docs and tests updated.
+- feat(logic): Add `Image Alpha Check` (`nodes/logic/image_alpha_check.py`, node id `1hew_ImageAlphaCheck`) — outputs `bool` (a 4-channel input has an alpha pixel below `threshold`, aggregated across frames with `mode` any/all, default all) and `channel` (actual channel count), distinguishing a real alpha from a fully opaque placeholder; default `threshold` is 254/255, with bilingual docs and tests.
+- feat(multi): Unify list batching and empty-list safety across dynamic multi-input nodes — `Int Image Count` / `Int Video Count`, `Image List Append`, `Image Batch to List` / `Mask Batch to List`, `Video to Image` / `Video to URL` / `String Resolution Seedance 2.5 Multimodal Video` / `Audio Duration`, `Multi Image Batch` / `Multi Mask Batch` / `Multi Mask Math Ops` / `Multi Image Stitch` / `Multi Image Overlay` / `Image Smart Stitch` / `Image Main Stitch` / `Image Edit Stitch` / `Text Encode Qwen Image Edit` / `Multi String Join` / `Multi Switch Select` / `Any Switch Select` now declare whole-list inputs and handle empty lists safely instead of hitting ComfyUI's per-item mapping `IndexError`; image/mask lists merge into batches with `Image List to Batch` rules (mismatched sizes padded at right/bottom with zeros), `Multi String Join` and video/string output nodes expand in order or return one list item per input, and `Multi Switch Select` / `Any Switch Select` keep lazy evaluation and the previous batch slot layout; these are incremental changes to existing nodes with unchanged `node_id`s, compatible with single inputs and saved workflows; bilingual docs and tests updated.
+- feat(multi): `Multi Video Stitch` now supports VIDEO-list batching — every dynamic `video_X` port accepts a single video or a list (such as `Load Zip`'s `video` output); inputs align by batch index with single videos broadcast (lists of another length are tiled cyclically, matching `Multi Image Stitch`'s image batch broadcast), and the output is now a VIDEO LIST whose item i stitches each port's i-th video in port order; `get_video_size` accepts lists with the same broadcast rule, and empty lists return an empty list instead of triggering ComfyUI's per-item mapping `v[-1]` `IndexError`; bilingual docs and tests updated.
 - feat(mask): Add `Mask Placeable Surface` (`nodes/mask/mask_placeable_surface.py`, node id `1hew_MaskPlaceableSurface`) — uses core MoGe surface normals (recommended MoGe-3 ViT-L, MoGe-2 compatible) to find upward-facing surfaces, connects `wevisone_clip` (core `CLIPLoader`, default `stable_diffusion` type) for one comma-separated multi-category `segmentation` query, binarizes the returned alpha mattes and intersects them with the up-normal map via `up_threshold`; assembly, dedupe, hole filling, polygon and preview logic live in `utils/_placeable_surface.py`, outputting `mask` / `region_mask` / `preview` / `count` / `regions`.
 - test: Cover the node's schema contract and guards, WeVisOne query joining, nested/flat `boxes` pairing, alpha thresholding, malformed output fallbacks, torch/4D masks, the `up_threshold` intersection floor, sliver removal, dedupe, ordering and hole filling rules, MoGe-3 `refine_steps=0` compatibility, fake-backend batch execution and the xformers attention switch/restore.
 - docs: Add bilingual docs for `Mask Placeable Surface`, and update the README node tables and changelogs.
 - feat(io): Load Image / Load Text / Load Video / Load Video to Image / Load PS / Get File Count now read `.zip` archives as read-only folders (including `archive.zip::member` references); the front-end upload/drop paths accept `.zip`, with ZIP member filtering, path-traversal/symlink/encrypted-member guards, filename-encoding recovery, on-demand extraction cache and read limits, plus a new `file_index` input on Load PS for selecting PSD/PSB files inside an archive.
 - feat(io): Add `Save Zip` — packages files or folders inside ComfyUI's output directory into a zip using output-relative member paths, with multi-line `source_path` (connect Save nodes' `file_path` directly), auto-increment naming, compression level, hidden/system-junk filtering, an output-directory path allowlist, target self-exclusion, and atomic writes; includes bilingual `1hew_SaveZip` docs and dedicated tests.
 - feat(io): Add standalone `Load Zip` (`1hew_LoadZip`) — upload or drop a `.zip` and read typed content into lists: `image` / `mask` lists (sidecar `_mask.png` / `.mask.png` converted to MASK, plus alpha; each image keeps its original size), `video` / `audio` lists, `text` / `json` lists and a relative `filename` list, with hidden/system-junk filtering, path-traversal/symlink/encrypted-member guards, conflict handling, size/member limits, cached atomic extraction and archive-fingerprint change tracking; includes bilingual `1hew_LoadZip` docs and dedicated tests.
-- fix(io): `Save Video` and `Save Audio` in-node previews now show every result from the current run — connecting `Load Zip`'s `video` / `audio` lists no longer previews only the first saved item; `Save Video` renders an adaptive thumbnail grid with fraction labels inside the node, and clicking a thumbnail opens a single `Load Video`-style preview (auto-looping, no native control bar, click to pause/resume, audio on hover, transparent background): dimensions sit directly below the video, followed by frame-accurate current time / duration and frame index, and `d` / `f` step to the previous/next frame when focused; a bottom-right fraction button advances to the next video and a top-right `x` returns to the grid; thumbnails use the first frame as a poster and read dimensions separately, so codecs the browser cannot decode directly still show a cover; alpha videos preview over a transparent background with WebM alpha metadata preserved; the preview fills the node height while drag-resizing and supports the Nodes 2.0 resize handle; `Save Audio` renders all audio players in order. `Save Video` emits a mergeable list preview payload to avoid the ComfyUI frontend limitation that mounts only the first video entry.
+- fix(io): `Save Video` and `Save Audio` in-node previews now show every result from the current run — connecting `Load Zip`'s `video` / `audio` lists no longer previews only the first saved item; `Save Video` renders an adaptive thumbnail grid with fraction labels inside the node, and clicking a thumbnail opens a single `Load Video`-style preview (auto-looping, no native control bar, click to pause/resume, audio on hover, transparent background): dimensions and timing share one line directly below the video (`minutes:seconds:frames current time / duration · fps · width × height`), and `d` / `f` step to the previous/next frame when focused; a bottom-right fraction button advances to the next video and a top-right `x` returns to the grid; thumbnails use the first frame as a poster and read dimensions separately, so codecs the browser cannot decode directly still show a cover; alpha videos preview over a transparent background with WebM alpha metadata preserved; the preview fills the node height while drag-resizing and supports the Nodes 2.0 resize handle; `Save Audio` renders all audio players in order. `Save Video` emits a mergeable list preview payload to avoid the ComfyUI frontend limitation that mounts only the first video entry.
+- fix(io): `Save Video by Image` now receives list inputs whole — a list output such as `Load Zip` is merged in order into a single video (mismatched sizes are padded to the largest width/height), and an empty list passes through instead of aborting the whole workflow with `IndexError: list index out of range` from ComfyUI's per-item list mapping; bilingual docs and tests updated.
+- fix(io): `Save Video`, `Save Audio`, `Save Image`, `Save Text`, `Save SVG` and `Save Zip` now receive list inputs whole (shared `utils/_list_inputs.py` helpers) — an empty list from `Load Zip` passes through without writing files (and clears the old preview) instead of aborting the workflow with `IndexError`; list items are saved one by one (fixed-name mode appends `_001`, `_002`… from the 2nd item), returning every preview and a newline-joined `file_path` in one call; `Save Zip` joins a STRING list into one multi-line `source_path` and packs it into a single zip; `Save Text` now saves each top-level `list` item to its own file while `tuple` still writes one JSON array; bilingual docs and tests updated.
+- feat(io): `Save Video by Image` now previews with the same single-video view as `Save Video` (minutes:seconds:frames current time / duration · fps · dimensions line below the picture, `d` / `f` frame stepping, click pause/resume with sound, hover audio, transparent alpha background), and `Load Video` / `Load Video to Image` show the same `timecode · fps · width × height` info line below their single-video preview (shared `web/js/core/video_timing.js`) and support the same `d` / `f` frame stepping once the picture is clicked; a single-video result focuses the preview automatically so `d` / `f` work right away; bilingual docs updated.
 - feat(io): Add `Save SVG` — saves the ComfyUI `SVG` type as-is (embedded base64 rasters keep their original resolution, with no downscaling or re-encoding), expands internal `<use href="#id">` references because Illustrator drops uses pointing into `<defs>` and would otherwise show an empty typography group, rewrites `<image href>` to `xlink:href` because Illustrator 2024 creates a placed item for plain `href` but renders no pixels, and appends a `<desc>` workflow block for the pysssss SVG drop handler; vector layers, layout and prompt/workflow metadata are preserved.
 - feat(image): Add `Image Resize Gemini Nano Banana 3`, `String Ratio Gemini Nano Banana 3` and `String Resolution Gemini Nano Banana 3`, sharing the official Nano Banana 3 size table (14 ratios × 1k/2k/4k/8k) in `utils/_gemini_nano_banana_3.py`; the resize node adds 8k presets and area-tiered auto matching.
 - test: Cover `<use>` expansion, `xlink:href` rewriting, metadata replacement/removal, the `<desc>` workflow block, absolute paths, auto-increment naming, temp previews, and pass-through of embedded rasters at their original size.
@@ -661,9 +669,9 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Image Alpha Join | Combine optional `image` and `mask` into a 4-channel image; an empty `image` yields an empty output, and a missing `mask` falls back to full alpha |
 | Image Alpha Split | Extract alpha as `mask` while flattening RGBA or alpha images onto a configurable solid background; an empty `image` yields empty outputs |
 | Image Rotate with Mask | Advanced image rotation with mask integration, multiple fill modes, and mask center rotation options |
-| Image Edit Stitch | Image stitching and merging with multiple stitching modes |
-| Image Main Stitch | Main-image stitcher supporting dynamic `image_2..image_N`, direction, size matching, spacing, and padding |
-| Image Smart Stitch | Size-preserving smart stitcher for dynamic `image_2..image_N` inputs that picks the best row/column layout from actual image sizes and a target aspect ratio (same ratio table as the Gemini nodes), with alignment, spacing, background color, and optional reordering |
+| Image Edit Stitch | Image stitching and merging with image/mask list-to-batch merging, batch broadcasting, and multiple stitching modes |
+| Image Main Stitch | Main-image stitcher supporting dynamic `image_2..image_N` (including list inputs merged into batches), direction, size matching, spacing, and padding |
+| Image Smart Stitch | Size-preserving smart stitcher for dynamic `image_2..image_N` inputs (including flattened lists) that picks the best row/column layout from actual image sizes and a target aspect ratio (same ratio table as the Gemini nodes), with alignment, spacing, background color, and optional reordering |
 | Image Add Label | Add text labels to images with automatic alpha preservation for RGBA inputs |
 | Image Plot | Image plotting and visualization tools with automatic RGBA preservation for alpha inputs |
 | Image Stroke by Mask | Apply stroke effects to mask regions with customizable width and color |
@@ -715,6 +723,8 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Image Pad By BBox Mask | Restore a local image into the full bbox mask canvas and fill uncovered areas with a configurable color or strategy |
 | Image Edge Crop/Pad | Smart edge cropping and padding with multiple padding modes and mask output |
 | Image Grid Split | Split images into grid layouts with flexible row/column configuration and selective output options |
+| Image Sheet Split | Automatically split a grid along transparent gaps into a list of RGBA canvases; `output_crop` chooses tight crops around each cell's content or original-size layers at their original positions |
+| Image Island Split | Split transparent images by alpha-connected islands into independent RGBA canvases, with `spacing_scale` (relative spacing multiplier), `alpha_threshold`, and `output_crop` |
 
 ### 🧩 Image Tiling Nodes
 | Node Name | Description |
@@ -764,14 +774,14 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Node Name | Description |
 |-----------|-------------|
 | URL to Video | Convert video URLs to ComfyUI VIDEO objects with improved error handling, timeout control, and support for both synchronous and asynchronous download methods |
-| Video to Image | Extract image frames, audio, FPS, and frame count from ComfyUI VIDEO objects |
+| Video to Image | Extract image frames, audio, FPS, and frame count from ComfyUI VIDEO objects; accepts a single video or list and returns per-item list outputs |
 | Image to URL | Convert image tensors into URL strings with `auto`, `kefan`, and `data` modes |
-| Video to URL | Upload ComfyUI VIDEO objects to a public URL with content-based caching |
+| Video to URL | Upload ComfyUI VIDEO objects to a public URL with content-based caching and per-item upload for video lists |
 | Image to Mask | Convert an optional image into a luminance mask, falling back to a 64x64 black mask when empty |
-| Image Batch to List | Convert batch images to image lists for individual processing |
+| Image Batch to List | Convert batch images to image lists; accepts whole-list inputs and splits each batch by frame |
 | Image List to Batch | Convert image lists to batch images with automatic size normalization |
 | Mask to Image | Convert a mask into RGB/RGBA image output with hole filling, configurable black/white color mapping, and optional transparent background |
-| Mask Batch to List | Convert batch masks to mask lists for individual processing |
+| Mask Batch to List | Convert batch masks to mask lists; accepts whole-list inputs and splits each batch by frame |
 | Mask List to Batch | Convert mask lists to batch masks with automatic size normalization |
 | Mask to SAM3 Box | Convert masks to SAM3 box prompts (normalized cx, cy, bw, bh), supporting positive/negative and merge/separate modes |
 | String Coordinate to BBoxes | Convert string format coordinates to BBOXES format with enhanced format support and improved SAM2 compatibility |
@@ -787,26 +797,27 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Any Empty Bool | Universal empty value checker (boolean output version) that checks if any type of input is empty and returns a boolean value |
 | Any Empty Int | Universal empty value checker (integer output version) that checks if any type of input is empty and returns custom integer values |
 | Any Switch Bool | Universal boolean switch node supporting any type input with lazy evaluation, selecting output based on boolean condition |
-| Any Switch Select | Multi-way selector node supporting multiple input options, lazily routing the chosen `input_k` to `output` and returning the effective `select` value |
+| Any Switch Select | Multi-way selector node supporting multiple input options, lazily routing the chosen `input_k` to `output` and returning the effective `select` value; whole-list inputs pass through, with list-slot `output` / `select` (`[value]` for scalars) |
 | Float Number Compare | Float comparison node that evaluates two FLOAT values with a selected operator and outputs a boolean |
 | Int Number Compare | Integer comparison node that evaluates two INT values with a selected operator and outputs a boolean |
-| Multi Switch Select | Multi-output selector for `input_1..input_N`; a 1-based `select` using the same range syntax as Image Batch Index (e.g. `1-3`, `[1,3]`, or `a`/`all` for every connected input) lazily routes each chosen input to its matching `output_k`, leaving the rest `None` |
+| Multi Switch Select | Multi-output selector for `input_1..input_N`; a 1-based `select` using the same range syntax as Image Batch Index (e.g. `1-3`, `[1,3]`, or `a`/`all` for every connected input) lazily routes each chosen input to its matching `output_k`; list inputs pass through whole and broadcast to the longest selected list, with equal-length `None` lists for unselected outputs |
 | Text Compare | Compares two strings with equality, containment, prefix/suffix, or regex operators and outputs a boolean |
 | Text Match Rownum | Match a single text against multi-line text and return first matched row number (1-based), or 0 when not found |
 | Text Match Value | Match single-line text against multi-line key-value pairs and return corresponding value with simple numeric/boolean auto-typing |
 | Image Area Compare | Compare the pixel area (width × height) of two IMAGE inputs with a selected operator and output a boolean |
+| Image Alpha Check | Check whether an IMAGE's 4th alpha channel is actually useful (has pixels below `threshold`) or a fully opaque placeholder, and report the channel count |
 | Image Minimum Area | Upscale an image until its area reaches a minimum square reference area (N²), with crop/pad/stretch fit, divisible_by rounding, mask output, and a resize_bool flag |
 | String Random | Randomly pick one item from multiline custom text (split by dash lines, newlines, or punctuation) using a fixed seed |
 
 ### 🔢 Integer Nodes
 | Node Name | Description |
 |-----------|-------------|
-| Int Image Count | Count valid images from dynamic `image_X` inputs, ignoring empty inputs, empty tensors, and all-zero images |
+| Int Image Count | Count valid images from dynamic `image_X` inputs, ignoring empty inputs, empty tensors, and all-zero images; whole-list inputs counted per item |
 | Int Mask Count | Count valid masks from dynamic `mask_X` inputs, ignoring empty inputs, empty tensors, and all-zero masks |
 | Int Image Side Length | Output selected side length (longest/shortest/width/height) from image dimensions |
 | Int Image Size | Output width and height integers from image dimensions |
 | Int Mask Side Length | Output selected side length (longest/shortest/width/height) from mask dimensions |
-| Int Video Count | Count non-empty videos from dynamic `video_X` inputs (list outputs counted per item) |
+| Int Video Count | Count non-empty videos from dynamic `video_X` inputs (whole-list inputs counted per item) |
 | Int Audio Count | Count non-empty audio inputs from dynamic `audio_X` ports (list outputs counted per item) |
 | Int Text Count | Count non-empty STRING / INT / FLOAT inputs (BOOLEAN is treated as INT) from dynamic wildcard `text_X` ports |
 | Int Split | Split a total value into two parts, supporting percentage and integer split point |
@@ -828,7 +839,7 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Image Batch Interleave | Reorder an image batch by splitting it into contiguous segments and reading them back in column-first interleaved order |
 | Image List Interleave | Reorder an image list by contiguous segment interleaving while preserving each image's original size |
 | Image PingPong | Bidirectional frame repeat over batch, supports pre-reverse, link-frame removal, and frame truncation |
-| Image List Append | Image list appender for intelligently merging images into lists |
+| Image List Append | Image list appender merging singles/batches/nested lists in port order, declaring a list output |
 | Mask Batch Math Ops | Batch mask mathematical operations |
 | Mask Batch Range | Sample a mask batch by `start_index`, `step`, and final `num_frame`; `num_frame=0` takes all remaining masks |
 | Mask Batch Split | Intelligent mask batch splitter with forward/backward splitting modes and enhanced boundary condition handling |
@@ -858,19 +869,19 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | String Resolution Jimeng | Infer the nearest Jimeng resolution tier (`1k` / `2k` / `4k`) from input images, or pass through the selected label when no image is connected |
 | String Resolution Doubao Seedream 5.0 Pro | Infer the nearest Doubao Seedream 5.0 Pro resolution tier (`1k` / `1.5k` / `2k`) from input images, or pass through the selected label when no image is connected |
 | String Resolution Qwen Image 3.0 Pro | Infer the nearest Qwen Image 3.0 Pro resolution tier (`1k` / `2k`) from input images, or pass through the selected label when no image is connected |
-| String Resolution Seedance 2.5 Multimodal Video | Infer the nearest Seedance 2.5 video resolution tier (`480p` / `720p` / `1080p` / `2k` / `4k`) from the input video, or pass through the selected label when no video is connected |
+| String Resolution Seedance 2.5 Multimodal Video | Infer the nearest Seedance 2.5 video resolution tier (`480p` / `720p` / `1080p` / `2k` / `4k`) per video or list item and return labels; passes through the selected label when no video is connected |
 
 ### 🔗 Multi Nodes
 | Node Name | Description |
 |-----------|-------------|
-| Multi String Join | Concatenate dynamic `string_X` sockets (`string_1` is socket-only) with `{input}` variable support and comment/triple-quote filtering; customizable separator |
-| Multi Image Batch | Build image batches from dynamic `image_X` with crop/pad/stretch size unification and automatic RGBA preservation when any input has alpha |
+| Multi String Join | Concatenate dynamic `string_X` sockets (`string_1` is socket-only), expanding list inputs in order, with `{input}` variable support and comment/triple-quote filtering; customizable separator |
+| Multi Image Batch | Build image batches from dynamic `image_X` with list expansion, crop/pad/stretch size unification, and automatic RGBA preservation when any input has alpha |
 | Multi Image List | Build `image_list` from dynamic `image_X` batch or list inputs, splitting them into single-image list items |
-| Multi Image Overlay | Overlay multiple image layers sequentially with alpha compositing, fit modes, and automatic RGBA preservation when any input has alpha |
-| Multi Image Stitch | Dynamic multi-image stitcher with direction, size matching, spacing, padding color control, and automatic RGBA preservation when any input has alpha |
-| Multi Mask Batch | Build mask batch from dynamic `mask_X` with crop/pad/stretch size unification and configurable gray padding |
-| Multi Mask Math Ops | Dynamic multi-mask operations (union/intersection/difference/XOR) with batch broadcasting and size alignment |
-| Multi Video Stitch | Stitch dynamic `video_X` inputs end-to-end into one video with crop/pad/stretch size unification, optional `get_video_size` reference size, and configurable pad color / fps |
+| Multi Image Overlay | Overlay multiple image layers sequentially with list-to-batch merging, alpha compositing, fit modes, and automatic RGBA preservation when any input has alpha |
+| Multi Image Stitch | Dynamic multi-image stitcher with list-to-batch merging, direction, size matching, spacing, padding color control, and automatic RGBA preservation when any input has alpha |
+| Multi Mask Batch | Build mask batch from dynamic `mask_X` with list expansion, crop/pad/stretch size unification, and configurable gray padding |
+| Multi Mask Math Ops | Dynamic multi-mask operations (union/intersection/difference/XOR) with list splitting, batch broadcasting, and size alignment |
+| Multi Video Stitch | Stitch dynamic `video_X` inputs end-to-end; each `video_X` accepts a single video or a VIDEO list (such as Load Zip's video output), aligned per batch index with single videos broadcast, outputting a VIDEO LIST; supports crop/pad/stretch size unification, optional `get_video_size` reference size, and configurable pad color / fps |
 
 ### 🗂️ Data Nodes
 | Node Name | Description |
@@ -906,20 +917,20 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Save SVG | Save the ComfyUI `SVG` type as-is, expand internal `<use>` references and convert `<image href>` to `xlink:href` — so Gemini SVGs open in Illustrator with real text, groups and the original background bitmap instead of empty layers — plus output/temp routing, auto-increment naming, and prompt/workflow metadata |
 | Save Text | Save wildcard text, dict, list or scalar input as `txt` / `csv` / `md` / `json` (UTF-8) with auto-increment naming, metadata, and preview-only mode |
 | Save Video by Image | Encode an image batch into a video with optional audio muxing and alpha support |
-| Save Video | Save a VIDEO object to disk with container extension preservation, alpha preview, and a resizable in-node grid of every saved video (click to open a `Load Video`-style single preview with prev/next and grid navigation) |
+| Save Video | Save a VIDEO object to disk with container extension preservation, alpha preview, and a resizable in-node grid of every saved video (click to open a `Load Video`-style single preview showing dimensions, minutes:seconds:frames timecode and fps, with prev/next and grid navigation) |
 | Save Zip | Package files or folders inside the ComfyUI output directory into a zip with output-relative member paths, safe path allowlisting, filtering, auto-increment naming, and atomic writes |
 
 
 ### 🎛️ Conditioning Nodes
 | Node Name | Description |
 |-----------|-------------|
-| Text Encode Qwen Image Edit | Qwen image-edit conditioning encoder combining vision inputs and text, supports size preservation modes and reference latents |
+| Text Encode Qwen Image Edit | Qwen image-edit conditioning encoder combining vision inputs and text, supports image list flattening, size preservation modes, and reference latents |
 
 
 ### 🔊 Audio Nodes
 | Node Name | Description |
 |-----------|-------------|
-| Audio Duration | Get audio length (seconds) |
+| Audio Duration | Get audio length (seconds); accepts an audio list and returns one duration per item |
 
 
 

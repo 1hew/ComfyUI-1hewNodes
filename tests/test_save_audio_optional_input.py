@@ -231,5 +231,56 @@ class SaveAudioOptionalInputTests(unittest.TestCase):
             self.assertEqual(container.streams.audio[0].rate, 48000)
 
 
+    def test_audio_list_saves_every_item(self):
+        result = self.save(
+            [
+                _audio(torch.zeros(1, 1, 441)),
+                _audio(torch.zeros(2, 2, 441), sample_rate=22050),
+            ]
+        )
+        paths = result.values[0].split("\n")
+        self.assertEqual(
+            [Path(path).name for path in paths],
+            ["test.wav", "test_001.wav", "test_002.wav"],
+        )
+        self.assertEqual(len(result.ui[1]), 3)
+
+    def test_empty_audio_list_clears_preview(self):
+        result = self.save([])
+        self.assertEqual(result.values, ())
+        self.assertEqual(result.ui, ("saved-audio", []))
+        self.assertEqual(self.files(), [])
+
+    def test_none_wrapped_audio_is_unconnected(self):
+        result = asyncio.run(self.module.SaveAudio.execute(audio=(None,)))
+        self.assertEqual(result.values, ())
+        self.assertEqual(self.files(), [])
+
+    def test_invalid_items_in_audio_list_are_skipped(self):
+        result = self.save(
+            [
+                {},
+                _audio(torch.zeros(1, 1, 441)),
+                {"waveform": None, "sample_rate": 44100},
+            ]
+        )
+        self.assertEqual(
+            [Path(path).name for path in result.values[0].split("\n")],
+            ["test.wav"],
+        )
+
+    def test_wrapped_widget_inputs_are_unwrapped(self):
+        result = asyncio.run(
+            self.module.SaveAudio.execute(
+                audio=[_audio(torch.zeros(1, 1, 441))],
+                filename=["wrapped"],
+                format=["wav"],
+                auto_increment=[False],
+                save_output=[True],
+                save_metadata=[False],
+            )
+        )
+        self.assertEqual(Path(result.values[0]).name, "wrapped.wav")
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -7,15 +7,20 @@ export function createLoadVideoUploader({
     fileWidget,
     indexWidget,
     includeSubdirWidget,
-    infoEl,
+    setStatus,
 }) {
+    const reportStatus = (text) => {
+        if (typeof setStatus === "function") {
+            setStatus(text);
+        }
+    };
     const uploadSingleFile = async (file) => {
         if (!file) {
             return;
         }
 
         if (isZipFile(file)) {
-            infoEl.innerText = "uploading...";
+            reportStatus("uploading...");
             try {
                 const data = await uploadArchiveFile(file);
                 if (fileWidget) {
@@ -38,12 +43,12 @@ export function createLoadVideoUploader({
                 }
                 app.graph.setDirtyCanvas(true, true);
             } catch {
-                infoEl.innerText = "upload failed";
+                reportStatus("upload failed");
             }
             return;
         }
 
-        infoEl.innerText = "uploading...";
+        reportStatus("uploading...");
         const form = new FormData();
         form.append("file", file, file.name);
 
@@ -52,14 +57,14 @@ export function createLoadVideoUploader({
             body: form,
         });
         if (response.status !== 200) {
-            infoEl.innerText = "upload failed";
+            reportStatus("upload failed");
             return;
         }
 
         const data = await response.json();
         const newPath = data?.path;
         if (!newPath) {
-            infoEl.innerText = "upload failed";
+            reportStatus("upload failed");
             return;
         }
 
@@ -85,7 +90,7 @@ export function createLoadVideoUploader({
             return;
         }
 
-        infoEl.innerText = "uploading...";
+        reportStatus("uploading...");
         const form = new FormData();
         for (const pair of pairs) {
             if (!pair?.file) continue;
@@ -98,14 +103,14 @@ export function createLoadVideoUploader({
             body: form,
         });
         if (response.status !== 200) {
-            infoEl.innerText = "upload failed";
+            reportStatus("upload failed");
             return;
         }
 
         const data = await response.json();
         const folder = data?.folder;
         if (!folder) {
-            infoEl.innerText = "upload failed";
+            reportStatus("upload failed");
             return;
         }
 

@@ -6,9 +6,9 @@
 
 | Name | Port | Type | Default | Range | Description |
 | ---- | ---- | ---- | ------- | ----- | ----------- |
-| `image_1` | required | IMAGE | - | - | First image; all frames in its batch are flattened into tiles |
-| `image_2` | optional | IMAGE | - | - | Second image |
-| `image_2…image_N` | optional | IMAGE | - | - | Dynamic input ports collected by numeric suffix; batch frames from every input are flattened in port and frame order |
+| `image_1` | required | IMAGE/LIST | - | - | First image or image list; its content is flattened into tiles |
+| `image_2` | optional | IMAGE/LIST | - | - | Second image or image list |
+| `image_2…image_N` | optional | IMAGE/LIST | - | - | Dynamic input ports collected by numeric suffix; frames from every input (including lists) are flattened in port and item/frame order |
 | `aspect_ratio` | - | COMBO | `1:1` | `8:1`/`4:1`/`21:9`/`16:9`/`3:2`/`4:3`/`5:4`/`1:1`/`4:5`/`3:4`/`2:3`/`9:16`/`1:4`/`1:8` | Target canvas aspect ratio, used only to rank candidate layouts; images are never resized. The option list and order match the Gemini ratio table (widest to tallest) |
 | `align` | - | COMBO | `center` | `center`/`start`/`end` | Cross-axis alignment within a line: vertical for row layouts (`start`=top, `end`=bottom), horizontal for column layouts (`start`=left, `end`=right) |
 | `spacing` | - | INT | 0 | 0–1000 | Gap between images, rows, and columns |
@@ -28,6 +28,7 @@
 - Optional reordering: `reorder=False` strictly preserves input order; `reorder=True` also tries orders sorted by height and width (both directions), area, and aspect ratio. The original order stays in the candidate pool, so the chosen score is never worse than keeping the input order.
 - Centering: each row (column) is centered in the canvas; shorter (narrower) tiles inside a line follow `align`.
 - Batch flattening: all batch frames from all inputs are flattened in port and frame order before stitching.
+- Whole-list input: the node declares `is_input_list`; any image port accepts a list output (e.g. `Load Zip`). List items and batch frames are flattened recursively in order; an empty list counts as no input, and all-empty returns the 1×64×64 placeholder.
 - Unavoidable gaps: when original sizes cannot tile a rectangle exactly, empty areas are filled with `background_color`; the node never resizes or crops to remove them.
 - Alpha rules: RGBA is output when any input carries alpha or `background_color` is transparent/has alpha; the background only fills areas outside image rectangles and never overwrites transparency inside an image.
 - Color parsing: gray `0..1`, `#RRGGBB`, `#RRGGBBAA`, `R,G,B` (0..1 or 0..255), `R,G,B,A`, named colors, and single-letter aliases.

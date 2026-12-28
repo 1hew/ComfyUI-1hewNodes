@@ -10,7 +10,7 @@
 | `mask` | - | MASK | - | - | 可选；输入遮罩批次，未连接时使用 `image` 的 alpha 通道作为遮罩 |
 | `mode` | - | COMBO | `outside` | `outside` / `center` / `inside` | 描边位置：外描边 / 中描边（跨边界内外各半）/ 内描边 |
 | `stroke_width` | - | INT | 20 | 0–1000 | 描边宽度（像素） |
-| `stroke_color` | - | STRING | `1.0` | 灰度/HEX/RGB/名称 | 描边颜色；支持图像平均色（`a`/`average`）或遮罩加权平均色（`mk`） |
+| `stroke_color` | - | STRING | `1.0` | 灰度/HEX/RGB/名称 | 描边颜色；HEX 可写 `#RRGGBB` 或直接写 `RRGGBB`（3 位简写同样支持）；支持图像平均色（`a`/`average`）或遮罩加权平均色（`mk`） |
 
 ## 输出
 

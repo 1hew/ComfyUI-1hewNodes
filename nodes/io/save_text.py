@@ -24,6 +24,7 @@ from ...utils._file_ops import (
     sanitize_filename_prefix,
     split_prefix_to_dir_and_stem,
 )
+from ...utils._list_inputs import first_input
 
 _PATH_LOCK: Optional[asyncio.Lock] = None
 
@@ -116,41 +117,61 @@ class SaveText(io.ComfyNode):
     DEFAULT_FORMAT = "txt"
 
     @staticmethod
+    def _text_items(text) -> list:
+        """把 is_input_list 下的 text 输入归一化为待保存的内容列表。
+
+        - None / (None,) / [] → 空（未连接或空列表直通）
+        - list（Load Zip 的 text / json、Data Path Extract 等列表输出）→ 逐项保存
+        - 其它单值（str / bytes / dict / tuple / 数字 / 布尔）→ 作为一个文件保存
+        """
+        if text is None:
+            return []
+        if isinstance(text, list):
+            return [item for item in text if item is not None]
+        if isinstance(text, tuple) and len(text) == 1 and text[0] is None:
+            return []
+        return [text]
+
+    @classmethod
     def _preview_ui(
-        text: str,
-        output_path: str = "",
+        cls,
+        texts,
+        output_paths: Optional[list[str]] = None,
         base_dir: Optional[str] = None,
     ) -> dict:
-        text_value = str(text)
-        ui_data = {
-            "text": [text_value],
-            "output": [text_value],
+        text_values = [str(item) for item in texts]
+        ui_data: dict = {
+            "text": list(text_values),
+            "output": list(text_values),
         }
-        if not output_path:
+        abs_paths = [os.path.abspath(path) for path in (output_paths or []) if path]
+        if not abs_paths:
             return ui_data
 
-        abs_output = os.path.abspath(output_path)
-        ui_data["file_path"] = [abs_output]
+        ui_data["file_path"] = abs_paths
         if not base_dir:
             return ui_data
 
-        try:
-            rel_path = os.path.relpath(abs_output, os.path.abspath(base_dir))
-            if rel_path.startswith("..") or os.path.isabs(rel_path):
-                return ui_data
-            rel_path = rel_path.replace("\\", "/")
-            subfolder, filename = os.path.split(rel_path)
-            if filename:
-                ui_data["texts"] = [
-                    ui.SavedResult(
-                        filename,
-                        "" if subfolder == "." else subfolder,
-                        io.FolderType.output,
+        saved: list = []
+        for abs_output in abs_paths:
+            try:
+                rel_path = os.path.relpath(abs_output, os.path.abspath(base_dir))
+                if rel_path.startswith("..") or os.path.isabs(rel_path):
+                    continue
+                rel_path = rel_path.replace("\\", "/")
+                subfolder, filename = os.path.split(rel_path)
+                if filename:
+                    saved.append(
+                        ui.SavedResult(
+                            filename,
+                            "" if subfolder == "." else subfolder,
+                            io.FolderType.output,
+                        )
                     )
-                ]
-        except Exception:
-            return ui_data
-
+            except Exception:
+                continue
+        if saved:
+            ui_data["texts"] = saved
         return ui_data
 
     @classmethod
@@ -159,14 +180,18 @@ class SaveText(io.ComfyNode):
             node_id="1hew_SaveText",
             display_name="Save Text",
             category="1hewNodes/io",
+            # 列表输入（如 Load Zip 的 text / json 输出）必须整包接收：否则空列表会让
+            # ComfyUI 逐项映射取 v[-1] 抛 IndexError，中止整条 prompt。
+            is_input_list=True,
             inputs=[
                 io.Custom("*").Input(
                     "text",
                     optional=True,
                     tooltip=(
                         "要保存的内容；支持 JSON 安全类型（str/dict/list/int/float/bool）。"
-                        "dict/list 会按 JSON 文本写入；csv 格式只接受文本。"
-                        "不连接时为空（None），节点预览会同步清空。"
+                        "接列表输出（如 Load Zip 的 text/json）时逐项各存一个文件；"
+                        "单个 dict/list 会按 JSON 文本写入；csv 格式只接受文本。"
+                        "不连接或空列表时为空，节点预览会同步清空。"
                     ),
                 ),
                 io.String.Input("filename", default="text/ComfyUI"),
@@ -220,27 +245,32 @@ class SaveText(io.ComfyNode):
         save_output: bool = True,
         save_metadata: bool = True,
     ) -> io.NodeOutput:
-        if text is None:
+        items = cls._text_items(text)
+        if not items:
             # 显式发送空 UI，前端 onExecuted 会清空上一次的预览内容。
             return io.NodeOutput("", ui={"text": [""], "output": [""]})
 
-        final_format = str(format or cls.DEFAULT_FORMAT).strip().lower()
+        filename_value = first_input(filename, "")
+        filename = "" if filename_value is None else str(filename_value)
+        format_value = first_input(format, cls.DEFAULT_FORMAT)
+        final_format = str(format_value or cls.DEFAULT_FORMAT).strip().lower()
         if final_format not in cls.FORMAT_EXTENSIONS:
             raise ValueError(
-                f"format 仅支持 {', '.join(cls.FORMAT_EXTENSIONS)}，收到 {format!r}"
+                f"format 仅支持 {', '.join(cls.FORMAT_EXTENSIONS)}，收到 {format_value!r}"
             )
         extension = cls.FORMAT_EXTENSIONS[final_format]
+        auto_increment = bool(first_input(auto_increment, True))
+        save_output = bool(first_input(save_output, True))
+        save_metadata = bool(first_input(save_metadata, True))
 
-        text_value = _coerce_text(text, final_format)
+        text_values = [_coerce_text(item, final_format) for item in items]
         if not save_output:
-            return io.NodeOutput("", ui=cls._preview_ui(text_value))
+            return io.NodeOutput("", ui=cls._preview_ui(text_values))
 
-        file_text = _format_payload(text_value, final_format)
+        metadata_block = None
         if save_metadata:
             if final_format in {"txt", "md"}:
-                file_text = build_metadata_block(
-                    file_text, _collect_workflow_metadata(cls)
-                )
+                metadata_block = _collect_workflow_metadata(cls)
             else:
                 print(
                     f"[1hewNodes][Save Text] format={final_format} 时跳过元数据，"
@@ -271,20 +301,28 @@ class SaveText(io.ComfyNode):
 
         os.makedirs(target_dir, exist_ok=True)
 
+        file_paths: list[str] = []
         async with _PATH_LOCK:
-            if auto_increment:
-                out_path = _next_increment_path(target_dir, stem, extension)
-            else:
-                out_path = os.path.join(target_dir, f"{stem}.{extension}")
+            for index, text_value in enumerate(text_values):
+                file_text = _format_payload(text_value, final_format)
+                if metadata_block is not None:
+                    file_text = build_metadata_block(file_text, metadata_block)
+                if auto_increment:
+                    out_path = _next_increment_path(target_dir, stem, extension)
+                elif index == 0:
+                    out_path = os.path.join(target_dir, f"{stem}.{extension}")
+                else:
+                    out_path = os.path.join(
+                        target_dir, f"{stem}_{index:03d}.{extension}"
+                    )
+                await asyncio.to_thread(cls._write_text_file, out_path, file_text)
+                file_paths.append(os.path.abspath(out_path))
 
-            await asyncio.to_thread(cls._write_text_file, out_path, file_text)
-
-        abs_out_path = os.path.abspath(out_path)
         return io.NodeOutput(
-            abs_out_path,
+            "\n".join(file_paths),
             ui=cls._preview_ui(
-                text_value,
-                output_path=abs_out_path,
+                text_values,
+                output_paths=file_paths,
                 base_dir=base_dir,
             ),
         )

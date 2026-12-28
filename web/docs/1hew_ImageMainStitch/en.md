@@ -6,10 +6,10 @@
 
 | Name | Port | Type | Default | Range | Description |
 | ---- | ---- | ---- | ------- | ----- | ----------- |
-| `image_1` | - | IMAGE | - | - | Main image batch used as the anchor. |
-| `image_2` | optional | IMAGE | - | - | Additional image batch; stitched into the group. |
-| `image_3` | optional | IMAGE | - | - | Additional image batch; stitched into the group. |
-| `image_4..image_N` | optional | IMAGE | - | - | Dynamic extra inputs; discovered by name and appended in numeric order. |
+| `image_1` | - | IMAGE/LIST | - | - | Main image, batch, or list used as the anchor. |
+| `image_2` | optional | IMAGE/LIST | - | - | Additional image, batch, or list; stitched into the group. |
+| `image_3` | optional | IMAGE/LIST | - | - | Additional image, batch, or list; stitched into the group. |
+| `image_4..image_N` | optional | IMAGE/LIST | - | - | Dynamic extra inputs (image/batch/list); discovered by name and appended in numeric order. |
 | `direction` | - | COMBO | `left` | `top` / `bottom` / `left` / `right` | Side on which the stitched group is placed relative to `image_1`. |
 | `match_image_size` | - | BOOLEAN | True | - | When True, uses aspect-preserving resize to match edge length for stitching; when False, uses centered padding to reconcile sizes. |
 | `spacing_width` | - | INT | 10 | 0–1000 | Spacing strip width/height between the main image and the group, and between images inside the group. |
@@ -28,6 +28,7 @@
 - Dynamic inputs: accepts `image_2..image_N` and stitches them in ascending index order.
 - Two-stage layout: builds the group first, then attaches it to `image_1` based on `direction`.
 - Batch broadcasting: repeats smaller batches to the maximum batch size across all inputs.
+- Whole-list input: the node declares `is_input_list`; any port accepts a list (e.g. `Load Zip`). List items are first merged into that port's batch using `Image List to Batch` rules (mismatched sizes padded at right/bottom with zeros), then participate in batch broadcasting. Empty-list ports are ignored; an empty `image_1` returns zero-frame image and mask outputs.
 - Channel rule: if any input has alpha, the main image, stitched group, spacing strips, and padded areas are all handled in RGBA and the output preserves alpha automatically.
 - Size reconciliation:
   - `match_image_size=True`: resizes with bicubic interpolation while preserving aspect ratio.

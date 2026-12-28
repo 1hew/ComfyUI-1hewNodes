@@ -6,8 +6,8 @@
 
 | Name | Port | Type | Default | Range | Description |
 | ---- | ---- | ---- | ------- | ----- | ----------- |
-| `mask_1` | - | MASK | - | - | First mask batch. |
-| `mask_2..mask_N` | optional (dynamic) | MASK | - | - | Additional mask batches; resized to `mask_1` size when needed. |
+| `mask_1` | - | MASK/LIST | - | - | First mask batch or mask list. |
+| `mask_2..mask_N` | optional (dynamic) | MASK/LIST | - | - | Additional mask batches or lists; resized to the first mask item's size when needed. |
 | `operation` | - | COMBO | `or` | `or` / `and` / `subtract (a-b)` / `subtract (b-a)` / `xor` | Operation type. |
 
 ## Outputs
@@ -21,6 +21,7 @@
 - Dynamic ports: connecting the last `mask_X` port automatically appends the next mask port.
 - Batch cycling: aligns differing batch sizes by indexing modulo per item.
 - Size alignment: resizes additional masks to `mask_1` with Lanczos when shapes differ.
+- Whole-list input: the node declares `is_input_list`; any port accepts a batch tensor or a mask list (e.g. `Load Zip`). Lists are split into batch items in order and participate in modulo broadcasting; empty-list ports are ignored, and all-empty returns a zero-frame batch.
 - Operations:
 - `and`: min of arrays.
 - `or`: max of arrays.

@@ -20,6 +20,7 @@
 - Emptiness: `None` and empty values are ignored, matching `Any Empty Bool`.
 - Ordered collection: dynamic video inputs are processed by their numeric suffix.
 - List-aware: list outputs (OUTPUT_IS_LIST) are flattened and each non-empty item counts once.
+- Whole-list input: the node declares `is_input_list`, so it receives upstream lists whole (including empty lists) and lists on dynamic ports without per-item mapping errors.
 
 ## Typical Usage
 

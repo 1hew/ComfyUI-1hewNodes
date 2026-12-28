@@ -9,7 +9,7 @@
 | `fit_mode` | - | COMBO | `center` | `top_left` / `center` / `stretch` | Size fitting mode. |
 | `color` | - | STRING | `1.0` | gray/HEX/RGB | Background color used when the composited result has no alpha (all-RGB inputs). |
 | `batch_mode` | - | COMBO | `parallel` | `parallel` / `stack` | Batch handling. `parallel` composites corresponding batch indices frame-wise; `stack` flattens every batch item into a single layered preview. |
-| `image_1..image_N` | - | IMAGE | - | - | Dynamic image layers where `image_1` is the topmost layer and larger indices go further down. |
+| `image_1..image_N` | - | IMAGE/LIST | - | - | Dynamic image layers (single image, batch, or list) where `image_1` is the topmost layer and larger indices go further down. |
 
 ## Outputs
 
@@ -20,6 +20,7 @@
 ## Features
 
 - Dynamic ports: inputs starting with `image_` automatically expand; `image_1` is the topmost layer and larger suffixes are placed further below.
+- Whole-list input: the node declares `is_input_list`; any port accepts a list (e.g. `Load Zip`). List items are first merged into that port's batch using `Image List to Batch` rules (mismatched sizes padded at right/bottom with zeros), then participate in batch broadcasting or `stack` flattening. Empty-list ports are ignored; all-empty returns a zero-frame batch.
 - Size alignment: uses the bottom-most image dimensions as the base canvas size.
 - Channel rule: if any input has alpha, all layers are composited in RGBA and the output automatically keeps alpha.
 - Fit modes:

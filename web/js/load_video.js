@@ -9,6 +9,11 @@ import {
     installVideoPreviewLayout,
 } from "./core/media_utils.js";
 import { createLoadVideoDom } from "./core/load_video_dom.js";
+import {
+    applyFrameStep,
+    getVideoFrameStepDelta,
+    isEditableEventTarget,
+} from "./core/video_timing.js";
 import { extendLoadVideoMenu } from "./core/load_video_menu.js";
 import { scheduleLoadVideoPreviewRestore } from "./core/load_video_node_runtime.js";
 import { createLoadVideoPreviewController } from "./core/load_video_preview.js";
@@ -447,6 +452,8 @@ registerExtensionOnce("__comfy1hewLoadVideoExtensionRegistered", () => app.regis
                 container,
                 videoEl,
                 infoEl,
+                dimsEl,
+                timeEl,
                 fileInputEl,
             } = createLoadVideoDom({
                 app,
@@ -474,7 +481,7 @@ registerExtensionOnce("__comfy1hewLoadVideoExtensionRegistered", () => app.regis
                 fileWidget,
                 indexWidget,
                 includeSubdirWidget,
-                infoEl,
+                setStatus: (text) => nodeInstance._comfy1hewSetVideoStatus?.(text),
             });
 
             attachCanvasUploadHandlers({
@@ -514,6 +521,47 @@ registerExtensionOnce("__comfy1hewLoadVideoExtensionRegistered", () => app.regis
                 openFilePicker();
             });
 
+            // Clicking the picture focuses the preview (same as Save Video's
+            // single-video view) so `d` / `f` step to the previous / next frame.
+            const focusPreview = () => {
+                try {
+                    container.focus({ preventScroll: true });
+                } catch {
+                    try {
+                        container.focus();
+                    } catch {}
+                }
+            };
+            videoEl.addEventListener("pointerdown", focusPreview);
+            container.addEventListener("keydown", (event) => {
+                if (event.defaultPrevented) {
+                    return;
+                }
+                if (
+                    !(event.target instanceof Element)
+                    || !container.contains(event.target)
+                ) {
+                    return;
+                }
+                if (isEditableEventTarget(event.target)) {
+                    return;
+                }
+                const delta = getVideoFrameStepDelta(event);
+                if (delta === 0) {
+                    return;
+                }
+                if (event.ctrlKey || event.metaKey || event.altKey) {
+                    return;
+                }
+                const state = nodeInstance._comfy1hewVideoTimingState;
+                if (!state) {
+                    return;
+                }
+                event.preventDefault();
+                event.stopPropagation();
+                applyFrameStep(state, delta);
+            });
+
             const dragTargets = [container, videoEl, infoEl];
             bindDomUploadDropTargets({
                 disposables,
@@ -546,7 +594,7 @@ registerExtensionOnce("__comfy1hewLoadVideoExtensionRegistered", () => app.regis
                         typeof this._comfy1hew_maxPreviewHeight === "number"
                             ? this._comfy1hew_maxPreviewHeight
                             : null;
-                    let height = width * this.aspectRatio + 20;
+                    let height = width * this.aspectRatio + 24;
                     if (maxPreviewHeight && isFinite(maxPreviewHeight)) {
                         height = Math.min(height, maxPreviewHeight);
                     }
@@ -582,13 +630,8 @@ registerExtensionOnce("__comfy1hewLoadVideoExtensionRegistered", () => app.regis
             };
 
             videoEl.addEventListener("loadedmetadata", () => {
-                const info = this?._comfy1hewVideoInfo;
-                const w = Number(info?.width) || 0;
-                const h = Number(info?.height) || 0;
-                if (w > 0 && h > 0) {
-                    infoEl.innerText = `${w} x ${h}`;
-                } else {
-                    infoEl.innerText = `${videoEl.videoWidth} x ${videoEl.videoHeight}`;
+                if (typeof this._comfy1hewSyncVideoInfo === "function") {
+                    this._comfy1hewSyncVideoInfo();
                 }
                 ensurePreviewLayout({
                     allowShrink: true,
@@ -598,7 +641,9 @@ registerExtensionOnce("__comfy1hewLoadVideoExtensionRegistered", () => app.regis
 
             videoEl.addEventListener("error", () => {
                 this.videoWidget.aspectRatio = undefined;
-                infoEl.innerText = "";
+                if (typeof this._comfy1hewClearVideoInfo === "function") {
+                    this._comfy1hewClearVideoInfo();
+                }
                 updateLayout();
                 resetNodeHeightToBase();
             });
@@ -621,12 +666,14 @@ registerExtensionOnce("__comfy1hewLoadVideoExtensionRegistered", () => app.regis
                 800
             );
 
-            this.updatePreview = createLoadVideoPreviewController({
+            const preview = createLoadVideoPreviewController({
                 app,
                 api,
                 node: this,
                 videoEl,
                 infoEl,
+                dimsEl,
+                timeEl,
                 container,
                 videoWidget: this.videoWidget,
                 fileWidget,
@@ -636,6 +683,10 @@ registerExtensionOnce("__comfy1hewLoadVideoExtensionRegistered", () => app.regis
                 ensurePreviewLayout,
                 resetNodeHeightToBase,
             });
+            this.updatePreview = preview.updatePreview;
+            this._comfy1hewSetVideoStatus = preview.setStatus;
+            this._comfy1hewClearVideoInfo = preview.clearInfo;
+            this._comfy1hewSyncVideoInfo = preview.syncInfoFromVideo;
 
             const playback = installVideoPlaybackState({
                 node: this,

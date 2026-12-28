@@ -283,5 +283,43 @@ class SaveZipTests(unittest.TestCase):
         self.assertEqual(result.values[1], 1)
 
 
+    def test_source_path_list_packs_into_one_zip(self):
+        self.write("images/a.txt", "A")
+        self.write("notes.md", "N")
+        result = self.execute(
+            source_path=["images", "notes.md"],
+            filename="zips/list",
+            auto_increment=False,
+            compression_level=6,
+        )
+        zip_path, count = result.values
+        self.assertEqual(count, 2)
+        self.assertEqual(Path(zip_path), self.output_dir / "zips" / "list.zip")
+        with zipfile.ZipFile(zip_path) as zf:
+            self.assertEqual(zf.namelist(), ["images/a.txt", "notes.md"])
+
+    def test_empty_source_path_list_is_noop(self):
+        result = self.execute(source_path=[], filename="zips/empty")
+        self.assertEqual(result.values, ("", 0))
+        self.assertEqual(list(self.output_dir.iterdir()), [])
+
+    def test_none_wrapped_source_path_is_noop(self):
+        result = self.execute(source_path=(None,))
+        self.assertEqual(result.values, ("", 0))
+
+    def test_wrapped_widget_inputs_are_unwrapped(self):
+        self.write("a.txt", "A")
+        result = self.execute(
+            source_path=["a.txt"],
+            filename=["zips/wrapped"],
+            auto_increment=[False],
+            compression_level=[0],
+        )
+        zip_path, count = result.values
+        self.assertEqual(count, 1)
+        self.assertEqual(Path(zip_path).name, "wrapped.zip")
+        with zipfile.ZipFile(zip_path) as zf:
+            self.assertEqual(zf.getinfo("a.txt").compress_type, zipfile.ZIP_STORED)
+
 if __name__ == "__main__":
     unittest.main()

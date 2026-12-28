@@ -321,7 +321,11 @@ export function installVideoPlaybackState({
             (videoEl._comfy1hew_previewConfig && videoEl._comfy1hew_previewConfig.sourceFps) || 30;
         const tolerance = 1.0 / sourceFps;
 
-        if (end > start && metadata.mediaTime >= end - tolerance) {
+        if (
+            end > start
+            && !videoEl.paused
+            && metadata.mediaTime >= end - tolerance
+        ) {
             const startSourceIndex =
                 (videoEl._comfy1hew_previewConfig && videoEl._comfy1hew_previewConfig.startSkip) || 0;
 
@@ -345,7 +349,7 @@ export function installVideoPlaybackState({
             const start = videoEl._comfy1hew_startTime ?? 0;
             const end = videoEl._comfy1hew_endTime ?? videoEl.duration;
 
-            if (end > start && videoEl.currentTime >= end) {
+            if (end > start && !videoEl.paused && videoEl.currentTime >= end) {
                 const startSourceIndex =
                     (videoEl._comfy1hew_previewConfig && videoEl._comfy1hew_previewConfig.startSkip) || 0;
                 const sourceFps =

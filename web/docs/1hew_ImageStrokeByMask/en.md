@@ -10,7 +10,7 @@
 | `mask` | - | MASK | - | - | Optional; input mask batch. When unconnected, the alpha channel of `image` is used as the mask. |
 | `mode` | - | COMBO | `outside` | `outside` / `center` / `inside` | Stroke placement: outside, centered on the edge, or inside the mask. |
 | `stroke_width` | - | INT | 20 | 0–1000 | Stroke width in pixels. |
-| `stroke_color` | - | STRING | `1.0` | Gray/HEX/RGB/named | Stroke color; supports `average` (`a`) of image or `mask`-weighted (`mk`). |
+| `stroke_color` | - | STRING | `1.0` | Gray/HEX/RGB/named | Stroke color; HEX accepts `#RRGGBB` or bare `RRGGBB` (3-digit shorthand also works); supports `average` (`a`) of image or `mask`-weighted (`mk`). |
 
 ## Outputs
 

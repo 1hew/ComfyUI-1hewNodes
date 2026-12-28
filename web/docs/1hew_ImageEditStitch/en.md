@@ -6,9 +6,9 @@
 
 | Name | Port | Type | Default | Range | Description |
 | ---- | ---- | ---- | ------- | ----- | ----------- |
-| `reference_image` | - | IMAGE | - | - | Reference image batch. |
-| `edit_image` | - | IMAGE | - | - | Edit image batch. |
-| `edit_mask` | optional | MASK | - | - | Mask aligned to edit image; auto-created as white if absent. |
+| `reference_image` | - | IMAGE/LIST | - | - | Reference image, batch, or list. |
+| `edit_image` | - | IMAGE/LIST | - | - | Edit image, batch, or list. |
+| `edit_mask` | optional | MASK/LIST | - | - | Mask, batch, or list aligned to edit image; auto-created as white if absent or empty. |
 | `edit_image_position` | - | COMBO | `right` | `top`/`bottom`/`left`/`right` | Side on which the edit image is placed. |
 | `match_edit_size` | - | BOOLEAN | False | - | When True, resizes reference to match edit image size (with padding). When False, preserves reference aspect ratio. |
 | `spacing` | - | INT | 0 | 0–1000 | Spacing width/height between images. |
@@ -30,6 +30,7 @@
 - Color parsing: supports `edge`, `average`, `extend`, `mirror` for padding; spacing color uses strict RGB.
 - Transparent padding: an empty `pad_color` (or `transparent`) outputs RGBA — opaque content with `(0,0,0,0)` padding — and 3-channel input is expanded to 4 channels.
 - Batch broadcasting: automatically repeats inputs to maximum batch size across `reference`, `edit`, and `mask`.
+- Whole-list input: the node declares `is_input_list`; reference, edit, and mask ports all accept lists (e.g. `Load Zip`). List items are merged into that port's batch first (mismatched image/mask sizes padded at right/bottom with zeros), then participate in batch broadcasting; an empty list counts as absent, and both sides empty keeps the default 512 image and white mask. Validation and cache fingerprinting handle whole-list inputs and wrapped widgets.
 - Position variants: `top`, `bottom`, `left`, `right` with consistent spacing behavior and mask composition.
 
 ## Typical Usage

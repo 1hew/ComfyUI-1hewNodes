@@ -13,6 +13,8 @@ class IntImageCount(io.ComfyNode):
             node_id="1hew_IntImageCount",
             display_name="Int Image Count",
             category="1hewNodes/int",
+            is_input_list=True,
+            accept_all_inputs=True,
             inputs=[
                 io.Image.Input("image_1", optional=True),
             ],

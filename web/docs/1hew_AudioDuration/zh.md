@@ -1,23 +1,24 @@
 # Audio Duration - 音频时长获取
 
-**节点功能：** `Audio Duration` 读取上游音频对象中的 `sample_rate` 与 `waveform`，输出音频的时长（秒）。
+**节点功能：** `Audio Duration` 读取上游音频对象中的 `sample_rate` 与 `waveform`，输出音频的时长（秒）；支持单个音频或音频列表，逐项输出时长列表。
 
 ## 输入
 
 | 参数名称 | 入端选择 | 数据类型 | 默认值 | 取值范围 | 描述 |
 | -------- | -------- | -------- | ------ | -------- | ---- |
-| `audio` | - | AUDIO | - | - | 音频对象，包含 `sample_rate` 与 `waveform`（形如 `[batch, channels, samples]`）。 |
+| `audio` | - | AUDIO/LIST | - | - | 音频对象或音频列表，每个对象包含 `sample_rate` 与 `waveform`（形如 `[batch, channels, samples]`）。 |
 
 ## 输出
 
 | 输出名称 | 数据类型 | 描述 |
 |---------|----------|------|
-| `second` | FLOAT | 音频时长（秒），计算公式 `samples / sample_rate`。 |
+| `second` | FLOAT_LIST | 每个音频的时长（秒）列表，计算公式 `samples / sample_rate`。 |
 
 ## 功能说明
 
-- 稳健处理：当输入缺失或不合法时返回 `0.0`。
+- 稳健处理：当某项输入缺失或不合法时该项返回 `0.0`。
 - 与批量无关：仅使用样本轴长度计算，声道数与批量大小不影响结果。
+- 列表批量：单个音频与列表输入都输出与之对应的时长列表；空列表返回 `[]`。
 - 兼容单声道与双声道，无需假定样本类型。
 
 ## 典型用法

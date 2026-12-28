@@ -329,12 +329,11 @@ class ImagePlot(io.ComfyNode):
         except ValueError:
             pass
         
-        # 尝试解析为十六进制颜色 (#RRGGBB 或 RRGGBB)
-        if color_str.startswith('#'):
-            hex_color = color_str[1:]
-        else:
-            hex_color = color_str
-            
+        # 尝试解析为十六进制颜色（#RRGGBB / RRGGBB / #RGB / RGB）
+        hex_color = color_str[1:] if color_str.startswith('#') else color_str
+        if len(hex_color) == 3:
+            hex_color = "".join(ch * 2 for ch in hex_color)
+
         if len(hex_color) == 6:
             try:
                 r = int(hex_color[0:2], 16)

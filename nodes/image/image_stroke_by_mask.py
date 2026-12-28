@@ -243,16 +243,16 @@ class ImageStrokeByMask(io.ComfyNode):
                     return (int(r), int(g), int(b))
             except Exception:
                 pass
-        if text.startswith("#") and len(text) in (4, 7):
+        hex_text = text[1:] if text.startswith("#") else text
+        if len(hex_text) in (3, 6):
             try:
-                hex_str = text[1:]
-                if len(hex_str) == 3:
-                    hex_str = "".join(ch * 2 for ch in hex_str)
-                r = int(hex_str[0:2], 16)
-                g = int(hex_str[2:4], 16)
-                b = int(hex_str[4:6], 16)
+                if len(hex_text) == 3:
+                    hex_text = "".join(ch * 2 for ch in hex_text)
+                r = int(hex_text[0:2], 16)
+                g = int(hex_text[2:4], 16)
+                b = int(hex_text[4:6], 16)
                 return (r, g, b)
-            except Exception:
+            except ValueError:
                 pass
         try:
             rgb = ImageColor.getrgb(text)

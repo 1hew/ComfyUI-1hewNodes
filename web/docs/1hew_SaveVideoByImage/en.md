@@ -6,7 +6,7 @@
 
 | Name | Port | Type | Default | Range | Description |
 | ---- | ---- | ---- | ------- | ----- | ----------- |
-| `image` | optional | IMAGE | - | - | Image batch interpreted as frames in time order; when absent (or a zero-length batch), the node finishes with an empty output. |
+| `image` | optional | IMAGE | - | - | Image batch interpreted as frames in time order; a list output (such as `Load Zip`'s `image`) is received whole and merged into one video (mismatched sizes are padded to the largest width/height); when absent, an empty list or a zero-length batch, the node passes through with an empty output. |
 | `audio` | optional | AUDIO | - | - | Optional audio input; muxed into the output when provided. |
 | `fps` | - | FLOAT | `8.0` | 0.01-120.0 | Frame rate used when writing the video. |
 | `filename` | - | STRING | `video/ComfyUI` | - | Save prefix passed to ComfyUI path generation; typically supports date placeholders (e.g. `%date:yyyy-MM-dd%`). |
@@ -23,6 +23,7 @@
 ## Features
 
 - Frame pipeline: streams raw frames to `ffmpeg` via stdin for video writing.
+- List input: the node receives list outputs whole, so an image list from `Load Zip` and similar upstreams is merged in order into a single video instead of saving one single-frame video per image; an empty list passes through without aborting the workflow.
 - Audio muxing: converts the AUDIO input to a temporary WAV and muxes it into
   the output.
 - Even-size alignment: ensures width/height are even for stable video writing.
@@ -31,7 +32,7 @@
   - When frames include alpha and `save_output=true`: exports a preview WEBM to
     temp and a MOV (ProRes 4444) to output.
 - Metadata embedding: writes prompt/workflow JSON into the `comment` field.
-- UI preview: shows a Preview Video entry, using the preview file when present.
+- UI preview: uses the same single-video preview style as `Save Video`: a line below the picture shows `minutes:seconds:frames current time / duration · fps · width × height`; auto-loops, click to pause/resume with sound, audio on hover and muted after leaving; a single video result focuses the preview automatically so `d` / `f` step to the previous/next frame right away (also works after clicking the picture); alpha sequences preview over a transparent background. The context-menu Hide/Show Preview, Save Video (downloads the MOV export for alpha sequences) and Copy Frame actions remain available.
 
 ## Typical Usage
 

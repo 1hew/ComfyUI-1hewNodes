@@ -5,6 +5,9 @@ import torch
 import torch.nn.functional as F
 from comfy_api.latest import io
 
+from ...utils._list_inputs import first_input
+from ...utils._media_batch_ops import image_input_to_batch
+
 
 class MultiImageOverlay(io.ComfyNode):
     """
@@ -21,6 +24,8 @@ class MultiImageOverlay(io.ComfyNode):
             node_id="1hew_MultiImageOverlay",
             display_name="Multi Image Overlay",
             category="1hewNodes/multi",
+            is_input_list=True,
+            accept_all_inputs=True,
             inputs=[
                 io.Combo.Input(
                     "fit_mode",
@@ -41,11 +46,14 @@ class MultiImageOverlay(io.ComfyNode):
     @classmethod
     async def execute(
         cls,
-        fit_mode: str,
+        fit_mode: str = "center",
         color: str = "1.0",
         batch_mode: str = "parallel",
         **kwargs,
     ) -> io.NodeOutput:
+        fit_mode = first_input(fit_mode, "center")
+        color = first_input(color, "1.0")
+        batch_mode = first_input(batch_mode, "parallel")
         ordered = []
         for key in kwargs.keys():
             if key.startswith("image_"):
@@ -56,9 +64,9 @@ class MultiImageOverlay(io.ComfyNode):
 
         images = []
         for _, key in ordered:
-            value = kwargs.get(key)
-            if isinstance(value, torch.Tensor):
-                images.append(value.to(dtype=torch.float32).clamp(0.0, 1.0))
+            batch = image_input_to_batch(kwargs.get(key))
+            if batch is not None:
+                images.append(batch.to(dtype=torch.float32).clamp(0.0, 1.0))
 
         if not images:
             empty = torch.zeros((0, 64, 64, 3), dtype=torch.float32)

@@ -12,6 +12,8 @@ import requests
 
 from comfy_api.latest import io
 
+from ...utils._list_inputs import first_input, flatten_list_input
+
 
 _CACHE_DIR = os.path.join(tempfile.gettempdir(), "1hew_video_url_cache")
 _CACHE_FILE = os.path.join(_CACHE_DIR, "url_mapping.json")
@@ -230,12 +232,13 @@ class VideoToURL(io.ComfyNode):
             node_id="1hew_VideoToURL",
             display_name="Video to URL",
             category="1hewNodes/conversion",
+            is_input_list=True,
             inputs=[
                 io.Video.Input("video", optional=True),
                 io.Int.Input("timeout", default=30, min=5, max=300, step=1),
             ],
             outputs=[
-                io.String.Output(display_name="url"),
+                io.String.Output(display_name="url", is_output_list=True),
             ],
         )
 
@@ -245,15 +248,24 @@ class VideoToURL(io.ComfyNode):
         video=None,
         timeout: int = 30,
     ) -> io.NodeOutput:
+        timeout = int(first_input(timeout, 30))
         if video is None:
-            return io.NodeOutput("")
+            return io.NodeOutput([""])
 
-        data, ext = await asyncio.to_thread(_video_to_bytes, video)
-        if not data:
-            return io.NodeOutput("")
+        videos = flatten_list_input(video)
+        if not videos:
+            return io.NodeOutput([])
 
-        url = await asyncio.to_thread(_upload_bytes_to_kefan, data, ext, timeout)
-        if not url:
-            raise RuntimeError("视频上传失败，未能获取 kefan URL")
+        urls = []
+        for item in videos:
+            data, ext = await asyncio.to_thread(_video_to_bytes, item)
+            if not data:
+                urls.append("")
+                continue
 
-        return io.NodeOutput(url)
+            url = await asyncio.to_thread(_upload_bytes_to_kefan, data, ext, timeout)
+            if not url:
+                raise RuntimeError("视频上传失败，未能获取 kefan URL")
+            urls.append(url)
+
+        return io.NodeOutput(urls)

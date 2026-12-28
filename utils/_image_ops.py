@@ -198,7 +198,21 @@ def parse_color(color_str):
         except (ValueError, IndexError):
             pass
 
-    # 尝试解析为十六进制或颜色名称
+    # 尝试解析为十六进制（支持 #RRGGBB / RRGGBB / #RGB / RGB）
+    hex_text = color_str[1:] if color_str.startswith("#") else color_str
+    if len(hex_text) in (3, 6):
+        try:
+            if len(hex_text) == 3:
+                hex_text = "".join(ch * 2 for ch in hex_text)
+            return (
+                int(hex_text[0:2], 16),
+                int(hex_text[2:4], 16),
+                int(hex_text[4:6], 16),
+            )
+        except ValueError:
+            pass
+
+    # 尝试解析为颜色名称
     try:
         return ImageColor.getrgb(color_str)
     except ValueError:
@@ -534,16 +548,16 @@ def parse_spacing_color(color_str):
                 return (r / 255.0, g / 255.0, b / 255.0)
         except Exception:
             pass
-    if text.startswith("#") and len(text) in (4, 7):
+    hex_text = text[1:] if text.startswith("#") else text
+    if len(hex_text) in (3, 6):
         try:
-            hex_str = text[1:]
-            if len(hex_str) == 3:
-                hex_str = "".join(ch * 2 for ch in hex_str)
-            r = int(hex_str[0:2], 16) / 255.0
-            g = int(hex_str[2:4], 16) / 255.0
-            b = int(hex_str[4:6], 16) / 255.0
+            if len(hex_text) == 3:
+                hex_text = "".join(ch * 2 for ch in hex_text)
+            r = int(hex_text[0:2], 16) / 255.0
+            g = int(hex_text[2:4], 16) / 255.0
+            b = int(hex_text[4:6], 16) / 255.0
             return (r, g, b)
-        except Exception:
+        except ValueError:
             pass
     try:
         rgb = ImageColor.getrgb(text)
@@ -620,16 +634,16 @@ def parse_pad_color(color_str):
                 return (r / 255.0, g / 255.0, b / 255.0)
         except Exception:
             pass
-    if text.startswith("#") and len(text) in (4, 7):
+    hex_text = text[1:] if text.startswith("#") else text
+    if len(hex_text) in (3, 6):
         try:
-            hex_str = text[1:]
-            if len(hex_str) == 3:
-                hex_str = "".join(ch * 2 for ch in hex_str)
-            r = int(hex_str[0:2], 16) / 255.0
-            g = int(hex_str[2:4], 16) / 255.0
-            b = int(hex_str[4:6], 16) / 255.0
+            if len(hex_text) == 3:
+                hex_text = "".join(ch * 2 for ch in hex_text)
+            r = int(hex_text[0:2], 16) / 255.0
+            g = int(hex_text[2:4], 16) / 255.0
+            b = int(hex_text[4:6], 16) / 255.0
             return (r, g, b)
-        except Exception:
+        except ValueError:
             pass
     try:
         from PIL import ImageColor

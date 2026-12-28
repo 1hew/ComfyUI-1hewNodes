@@ -9,7 +9,7 @@
 | `fit_mode` | - | COMBO | `center` | `top_left` / `center` / `stretch` | 尺寸适应模式 |
 | `color` | - | STRING | `1.0` | 灰度/HEX/RGB | 当合成结果无 alpha（输入全为 RGB）时使用的背景色 |
 | `batch_mode` | - | COMBO | `parallel` | `parallel` / `stack` | 批量处理方式。`parallel` 按对应批次索引逐帧合成；`stack` 将每个输入批次的每一帧都作为一层，输出单张分层预览图 |
-| `image_1..image_N` | - | IMAGE | - | - | 动态输入的图像图层，`image_1` 为最上层，数字越大越靠底层 |
+| `image_1..image_N` | - | IMAGE/LIST | - | - | 动态输入的图像图层（单个图像、批次或列表），`image_1` 为最上层，数字越大越靠底层 |
 
 ## 输出
 
@@ -20,6 +20,7 @@
 ## 功能说明
 
 - 动态端口：以 `image_` 开头的输入端口支持自动扩展，`image_1` 为最上层，编号越大越靠底层。
+- 整包列表：节点声明为列表输入，任一端口可接列表（如 `Load Zip`）；列表项先按 `Image List to Batch` 规则合并为该端口批次（不同尺寸在右下补零），再参与批次广播或 `stack` 展平。空列表端口被忽略，全部为空时返回 0 帧空批次。
 - 尺寸对齐：以最底层图像的尺寸为基准画布尺寸。
 - 通道规则：任一输入带 alpha 时，所有图层都会按 RGBA 参与合成，输出自动保留 alpha。
 - 适应模式：

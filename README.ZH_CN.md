@@ -22,13 +22,21 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 ## 📜 更新日志
 
 **v4.8.0**
+- feat(image)：新增透明图拆分两个独立节点 `Image Sheet Split`（`nodes/image_crop/image_sheet_split.py`，节点 ID `1hew_ImageSheetSplit`）与 `Image Island Split`（`nodes/image_crop/image_island_split.py`，节点 ID `1hew_ImageIslandSplit`），算法移植自 `ComfyUI-Transparent-Canvas-Split` 并放在 `utils/_canvas_split.py`：宫格型按透明间隔自动识别行列，用 `output_crop` 选择紧裁到每格内容的最小矩形，或保留原图尺寸和位置；独立岛型（`alpha_threshold`、`output_crop`）把原「粒子重组」的相对间距合并为 `spacing_scale`，开启完整画布时可调整各岛位置；两者均支持可选 `mask`、批次展平与 RGBA 画布列表输出，并附中英文文档与测试。
+- fix(image)：颜色解析现支持省略 `#` 的 HEX 色值（如 `ff0000`、`f00`），覆盖 `Image Stroke by Mask`、`Image Solid`、`Mask to Image`、`Image Rotate with Mask`、`Image Mask Blend`、`Image Crop Square`、`Image Edge Crop/Pad`、`Image Batch Group`、`Image Resize Area`、`Image Plot` 以及缩放/拼接/alpha 节点共用的 `utils/_image_ops.py`、`utils/_alpha_ops.py`，裸 HEX（含 3 位简写）不再回退为白色；同步更新文档与测试。
+- feat(logic)：新增 `Image Alpha Check`（`nodes/logic/image_alpha_check.py`，节点 ID `1hew_ImageAlphaCheck`）——输出 `bool`（4 通道输入的 alpha 存在低于 `threshold` 的像素，批次按 `mode` any/all 汇总，默认 all）与 `channel`（实际通道数），用于区分真实 alpha 与全不透明占位通道；`threshold` 默认 254/255，同步补充中英文文档与测试。
+- feat(multi)：统一动态多输入节点的列表批量与空列表安全——`Int Image Count` / `Int Video Count`、`Image List Append`、`Image Batch to List` / `Mask Batch to List`、`Video to Image` / `Video to URL` / `String Resolution Seedance 2.5 Multimodal Video` / `Audio Duration`、`Multi Image Batch` / `Multi Mask Batch` / `Multi Mask Math Ops` / `Multi Image Stitch` / `Multi Image Overlay` / `Image Smart Stitch` / `Image Main Stitch` / `Image Edit Stitch` / `Text Encode Qwen Image Edit` / `Multi String Join` / `Multi Switch Select` / `Any Switch Select` 均声明整包列表输入并正确处理空列表，不再触发 ComfyUI 逐项映射的 `IndexError`；图片/遮罩列表按 `Image List to Batch` 规则合并为批次（不同尺寸在右下补零），`Multi String Join` 与视频/字符串输出节点按序展开或逐项输出列表，`Multi Switch Select` / `Any Switch Select` 保持惰性与旧批次槽结构；这些都是在现有节点上的增量改动，不改 `node_id`，单输入与旧工作流兼容；同步更新中英文文档与测试。
+- feat(multi)：`Multi Video Stitch` 支持 VIDEO 列表批量——每个动态 `video_X` 端口都可接单个视频或列表（如 `Load Zip` 的 `video` 输出），按批次索引对齐并广播单个视频（长度不一致时循环补齐，与 `Multi Image Stitch` 图片批广播一致），输出改为 VIDEO LIST：第 i 项为各端口第 i 个视频按端口顺序首尾拼接；`get_video_size` 同样支持列表广播，空列表直接输出空列表，不再触发逐项映射取 `v[-1]` 的 `IndexError`；同步更新中英文文档与测试。
 - feat(mask)：新增 `Mask Placeable Surface`（`nodes/mask/mask_placeable_surface.py`，节点 ID `1hew_MaskPlaceableSurface`）——用核心 MoGe 法线找朝上表面（推荐 MoGe-3 ViT-L，兼容 MoGe-2），接 `wevisone_clip`（核心 `CLIPLoader`，type 保持 `stable_diffusion`）做单次逗号多类 `segmentation`，把返回的 alpha matte 二值化后用 `up_threshold` 与朝上法线求交；组装、去重、补洞、多边形与预览逻辑放在 `utils/_placeable_surface.py`，输出 `mask` / `region_mask` / `preview` / `count` / `regions`。
 - test：覆盖节点 schema 契约与守卫、WeVisOne query 拼接、嵌套/扁平 `boxes` 对齐、alpha 阈值、畸形输出兜底、torch/4D 掩码、`up_threshold` 求交阈值、细长碎片、去重、排序与补洞规则、MoGe-3 `refine_steps=0` 兼容、假后端批量执行与 xformers 注意力切换恢复。
 - docs：新增 `Mask Placeable Surface` 中英文文档，并同步 README 节点表与更新日志。
 - feat(io)：Load Image / Load Text / Load Video / Load Video to Image / Load PS / Get File Count 支持将 `.zip` 当作只读目录读取（包括 `archive.zip::member` 引用）；前端上传/拖拽支持 `.zip`，自行实现 ZIP 成员过滤、路径穿越/符号链接/加密成员防护、编码恢复、按需解压缓存与读取限额，并为 Load PS 新增 `file_index` 选择压缩包内 PSD/PSB。
 - feat(io)：新增 `Save Zip`——将 ComfyUI output 目录内的文件或目录按 output 相对成员路径打包为 zip，支持多行 `source_path`（可直接连接 Save 节点的 `file_path`）、自动编号、压缩级别、隐藏/系统垃圾文件过滤、output 路径白名单、排除目标自身与原子写入；补充 `1hew_SaveZip` 中英文文档与专项测试。
 - feat(io)：新增独立 `Load Zip`（`1hew_LoadZip`）——上传或拖入 `.zip`，按类型以列表形式读取：`image` / `mask` 列表（`_mask.png` / `.mask.png` 伴生遮罩转为 MASK，并合并图片 alpha，每张图保留原始尺寸）、`video` / `audio` 列表、`text` / `json` 列表与相对路径 `filename` 列表，包含隐藏/系统垃圾文件过滤、路径穿越/符号链接/加密成员防护、冲突处理、大小/成员上限、缓存原子解压与压缩包指纹变更判断；补充 `1hew_LoadZip` 中英文文档与专项测试。
-- fix(io)：`Save Video` 与 `Save Audio` 节点内预览支持展示本次执行的全部结果——连接 `Load Zip` 的 `video` / `audio` 列表并逐项保存后，不再只显示第一个视频或第一个音频；`Save Video` 在节点内以自适应网格展示全部视频缩略图并用分数序号标注，点击进入单视频 `Load Video` 风格预览（自动循环、无原生控制条、点击暂停/恢复、悬停出声、透明背景）：尺寸紧贴视频下方，下面显示精确到帧的当前时间/时长与帧序号，聚焦后按 `d` / `f` 逐帧查看（上一帧/下一帧）；右下角分数按钮切换到下一个、右上角 `x` 返回网格，缩略图使用首帧封面并单独显示尺寸，浏览器无法直接解码的编码也能看到封面；带透明通道的视频以透明背景预览并保留 WebM alpha 元数据；预览高度随节点拖拽缩放自动填充，Nodes 2.0 支持手柄调节；`Save Audio` 按顺序渲染全部音频播放器。`Save Video` 改用可合并的列表预览数据，绕开 ComfyUI 前端只挂载第一项视频的限制。
+- fix(io)：`Save Video` 与 `Save Audio` 节点内预览支持展示本次执行的全部结果——连接 `Load Zip` 的 `video` / `audio` 列表并逐项保存后，不再只显示第一个视频或第一个音频；`Save Video` 在节点内以自适应网格展示全部视频缩略图并用分数序号标注，点击进入单视频 `Load Video` 风格预览（自动循环、无原生控制条、点击暂停/恢复、悬停出声、透明背景）：尺寸与时间信息在视频下方同一行显示（`分:秒:帧 当前时间 / 总时长 · fps · 宽 × 高`），聚焦后按 `d` / `f` 逐帧查看（上一帧/下一帧）；右下角分数按钮切换到下一个、右上角 `x` 返回网格，缩略图使用首帧封面并单独显示尺寸，浏览器无法直接解码的编码也能看到封面；带透明通道的视频以透明背景预览并保留 WebM alpha 元数据；预览高度随节点拖拽缩放自动填充，Nodes 2.0 支持手柄调节；`Save Audio` 按顺序渲染全部音频播放器。`Save Video` 改用可合并的列表预览数据，绕开 ComfyUI 前端只挂载第一项视频的限制。
+- fix(io)：`Save Video by Image` 改为整包接收列表输入——接 `Load Zip` 等列表输出时按顺序合并为一个视频（尺寸不一致时补齐到最大宽高），空列表时直接通过，不再因 ComfyUI 对空列表逐项映射取 `v[-1]` 抛 `IndexError: list index out of range` 而中止整条工作流；同步更新中英文文档与测试。
+- fix(io)：`Save Video`、`Save Audio`、`Save Image`、`Save Text`、`Save SVG`、`Save Zip` 统一改为整包接收列表输入（共用 `utils/_list_inputs.py` 辅助函数）——接 `Load Zip` 的空列表时直接通过、不写文件并清空旧预览，不再抛 `IndexError` 中止工作流；列表逐项保存（固定文件名模式下第 2 项起追加 `_001`、`_002` 后缀），一次返回全部预览与换行分隔的 `file_path`；`Save Zip` 会把 STRING 列表合并为多行 `source_path` 打包进同一个 zip；`Save Text` 的顶层 `list` 改为逐项保存为独立文件，`tuple` 仍写为单个 JSON 数组；同步更新中英文文档与测试。
+- feat(io)：`Save Video by Image` 改用与 `Save Video` 一致的单视频预览样式（画面下方一行 `分:秒:帧 当前时间 / 总时长 · fps · 宽 × 高`、`d` / `f` 逐帧查看、点击暂停/恢复并出声、悬停出声、透明背景），`Load Video` / `Load Video to Image` 的单视频预览下方也统一显示同一行 `时间 / 总时长 · fps · 宽 × 高` 信息（共用 `web/js/core/video_timing.js`），点击预览画面聚焦后同样支持 `d` / `f` 逐帧查看；单个视频结果会自动聚焦预览，无需额外点击即可逐帧；同步更新中英文文档。
 - feat(io)：新增 `Save SVG`——原样保存 ComfyUI 的 `SVG` 类型（内嵌 base64 位图保持上游原始分辨率，不缩放、不重编码），展开内部 `<use href="#id">` 引用——Illustrator 不展开指向 `<defs>` 的 `<use>`，会显示空文字图层；把 `<image href>` 改为 `xlink:href`——Illustrator 2024 对纯 `href` 只建立置入项、不渲染像素，背景会变空；并追加 `<desc>` workflow 块供 pysssss 的 SVG 拖回处理器读取；矢量层、版式与 prompt/workflow 元数据保持不变。
 - feat(image)：新增 `Image Resize Gemini Nano Banana 3`、`String Ratio Gemini Nano Banana 3`、`String Resolution Gemini Nano Banana 3`，共用 `utils/_gemini_nano_banana_3.py` 的官方尺寸表（14 种比例 × 1k/2k/4k/8k）；resize 节点新增 8k 预设与按面积自动选档。
 - test：覆盖 `<use>` 展开、`xlink:href` 改写、元数据替换/移除、`<desc>` workflow 块、绝对路径、自动编号、临时预览，以及内嵌位图按原始尺寸原样保留。
@@ -661,9 +669,9 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Image Alpha Join | 将可选 `image` 与 `mask` 合并为 4 通道图像；`image` 为空时输出为空，`mask` 缺失时用全 alpha 兜底 |
 | Image Alpha Split | 提取 alpha 作为 `mask`，同时将 RGBA 或带 alpha 的图像铺到可配置底色上；`image` 为空时输出为空 |
 | Image Rotate with Mask | 高级图像旋转，支持遮罩集成、多种填充模式和遮罩中心旋转选项 |
-| Image Edit Stitch | 图像拼接与缝合，支持多种拼接模式 |
-| Image Main Stitch | 主画面拼接，支持动态 `image_2..image_N` 与方向/尺寸匹配/间距/填充 |
-| Image Smart Stitch | 原尺寸智能拼接，支持动态 `image_2..image_N`，按图片实际宽高与目标画幅自动选择行列排布（比例表与 Gemini 一致），可配对齐、间距、背景色与可选重排 |
+| Image Edit Stitch | 图像拼接与缝合，支持图像/遮罩列表合并为批次后广播拼接与多种拼接模式 |
+| Image Main Stitch | 主画面拼接，支持动态 `image_2..image_N`（含列表输入合并为批次）与方向/尺寸匹配/间距/填充 |
+| Image Smart Stitch | 原尺寸智能拼接，支持动态 `image_2..image_N`（含列表输入展平），按图片实际宽高与目标画幅自动选择行列排布（比例表与 Gemini 一致），可配对齐、间距、背景色与可选重排 |
 | Image Add Label | 为图像添加文本标签，并在 RGBA 输入时自动保留 alpha |
 | Image Plot | 图像绘制和可视化工具，输入含 alpha 时自动保留 RGBA |
 | Image Stroke by Mask | 对遮罩区域应用描边效果，支持自定义宽度和颜色 |
@@ -715,6 +723,8 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Image Pad By BBox Mask | 按 bbox 遮罩将局部图像补回整张画布，并用指定颜色或策略填充空白区域 |
 | Image Edge Crop/Pad | 智能边缘裁剪和填充，支持多种填充模式和遮罩输出 |
 | Image Grid Split | 将图像分割为网格布局，支持灵活的行列配置和选择性输出选项 |
+| Image Sheet Split | 按透明间隔自动拆分宫格，输出 RGBA 画布列表；`output_crop` 选择紧裁到每格内容的最小矩形，或保留原图尺寸和原位置 |
+| Image Island Split | 透明图拆分（独立岛型）：按 Alpha 连通区域拆分透明图像为独立 RGBA 画布，支持 `spacing_scale` 相对间距倍率、`alpha_threshold`、`output_crop`  |
 
 ### 🧩 图像分块节点
 | 节点名称 | 功能描述 |
@@ -764,14 +774,14 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | 节点名称 | 功能描述 |
 |---------|----------|
 | URL to Video | 将视频URL转换为ComfyUI VIDEO对象，改进错误处理、超时控制，支持同步和异步下载方法 |
-| Video to Image | 从 ComfyUI VIDEO 对象中提取图像、音频、FPS 和帧数 |
+| Video to Image | 从 ComfyUI VIDEO 对象中提取图像、音频、FPS 和帧数；支持单个视频或列表，四个输出均为逐项列表 |
 | Image to URL | 将图像转换为 URL 字符串，支持 `auto`、`kefan`、`data` 三种模式 |
-| Video to URL | 将 ComfyUI VIDEO 对象上传为公网 URL，支持内容缓存复用 |
+| Video to URL | 将 ComfyUI VIDEO 对象上传为公网 URL，支持内容缓存复用与视频列表逐项上传 |
 | Image to Mask | 将可选图像按亮度转换为遮罩，未连接时输出 64x64 全黑遮罩 |
-| Image Batch to List | 将批量图像转换为图像列表，用于单独处理 |
+| Image Batch to List | 将批量图像转换为图像列表，支持整包列表输入并逐批次拆帧 |
 | Image List to Batch | 将图像列表转换为批量图像，自动进行尺寸标准化 |
 | Mask to Image | 将 mask 映射为 RGB/RGBA 图像，支持孔洞填充、黑白区域颜色映射和透明输出 |
-| Mask Batch to List | 将批量遮罩转换为遮罩列表，用于单独处理 |
+| Mask Batch to List | 将批量遮罩转换为遮罩列表，支持整包列表输入并逐批次拆帧 |
 | Mask List to Batch | 将遮罩列表转换为批量遮罩，自动进行尺寸标准化 |
 | Mask to SAM3 Box | 将遮罩转换为 SAM3 框提示（归一化 cx,cy,bw,bh），支持正/负与合并/分离模式 |
 | String Coordinate to BBoxes | 将字符串格式坐标转换为BBOXES格式，增强格式支持并改进SAM2兼容性 |
@@ -787,26 +797,27 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Any Empty Bool | 通用空值检查节点（布尔输出版本），检查任意类型输入是否为空，返回布尔值 |
 | Any Empty Int | 通用空值检查节点（整数输出版本），检查任意类型输入是否为空，返回自定义的整数值 |
 | Any Switch Bool | 通用布尔切换节点，支持任意类型输入和惰性求值，根据布尔值条件选择输出 |
-| Any Switch Select | 多路选择节点，支持多个输入选项的惰性切换，将选中的 `input_k` 路由到 `output`，并返回实际生效的 `select` 值 |
+| Any Switch Select | 多路选择节点，支持多个输入选项的惰性切换，将选中的 `input_k` 路由到 `output`，并返回实际生效的 `select` 值；整包列表输入透传，`output` 与 `select` 为列表槽（标量为 `[value]`） |
 | Float Number Compare | 浮点数值比较节点，支持通过比较符判断两个 FLOAT 并输出布尔值 |
 | Int Number Compare | 整数数值比较节点，支持通过比较符判断两个 INT 并输出布尔值 |
-| Multi Switch Select | 多输出多选节点，使用与 Image Batch Index 相同的区间写法（1-based，如 `1-3`、`[1,3]`，或 `a`/`all` 表示全部已连接）惰性选中多路 `input_k` 并输出到对应 `output_k`，其余输出为 `None` |
+| Multi Switch Select | 多输出多选节点，使用与 Image Batch Index 相同的区间写法（1-based，如 `1-3`、`[1,3]`，或 `a`/`all` 表示全部已连接）惰性选中多路 `input_k` 并输出到对应 `output_k`；列表输入整包透传并按最长选中列表对齐广播，未选中输出为等长 `None` 列表 |
 | Text Compare | 比较两个字符串，支持相等、包含、前后缀和正则等运算符，并输出布尔值 |
 | Text Match Rownum | 多行文本行号匹配，返回首个匹配项的行号（1-based），未命中返回 0 |
 | Text Match Value | 在多行键值对中匹配单行文本并返回对应值，支持简单数字与布尔文本自动转类型 |
 | Image Area Compare | 比较两个 IMAGE 输入的像素面积（宽 × 高）大小，按比较符输出布尔值 |
+| Image Alpha Check | 判断 IMAGE 的第 4 通道 alpha 是否真实有效（存在低于阈值的像素）还是全不透明占位通道，并输出实际通道数 |
 | Image Minimum Area | 将图像放大至面积达到最小正方形参考面积（N²），支持 crop/pad/stretch、divisible_by 取整、遮罩输出与 resize_bool 标志 |
 | String Random | 按固定种子从多行自定义文本中随机抽取一项（支持虚线/换行/标点分隔） |
 
 ### 🔢 整数节点
 | 节点名称 | 功能描述 |
 |---------|----------|
-| Int Image Count | 统计动态 `image_X` 输入中的有效图像数量，忽略空输入、空张量与全 0 图像 |
+| Int Image Count | 统计动态 `image_X` 输入中的有效图像数量，忽略空输入、空张量与全 0 图像；整包列表输入按项统计 |
 | Int Mask Count | 统计动态 `mask_X` 输入中的有效遮罩数量，忽略空输入、空张量与全 0 遮罩 |
 | Int Image Side Length | 基于图像尺寸输出选定边长（最长/最短/宽/高） |
 | Int Image Size | 输出图像宽度与高度两个整数 |
 | Int Mask Side Length | 基于遮罩尺寸输出选定边长（最长/最短/宽/高） |
-| Int Video Count | 统计动态 `video_X` 输入中的非空视频数量（列表输出按元素计数） |
+| Int Video Count | 统计动态 `video_X` 输入中的非空视频数量（列表输出整包接收并按项计数） |
 | Int Audio Count | 统计动态 `audio_X` 输入中的非空音频数量（列表输出按元素计数） |
 | Int Text Count | 统计动态通配 `text_X` 输入中的非空 STRING / INT / FLOAT 数量（BOOLEAN 按 INT 处理） |
 | Int Split | 将总数值分割为两部分，支持百分比与整数分割点 |
@@ -828,7 +839,7 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Image Batch Interleave | 将图像批次按连续分段后做列优先交错重排，适合打散顺序为跨段轮询 |
 | Image List Interleave | 将图像列表按连续分段后做列优先交错重排，保持每张图片原尺寸 |
 | Image PingPong | 批量往返帧生成，支持预反转、拼接处去重与帧数截取 |
-| Image List Append | 图像列表追加器，智能合并图像到列表中 |
+| Image List Append | 图像列表追加器，按端口顺序合并单张/批次/嵌套列表，输出声明为列表输出 |
 | Mask Batch Math Ops | 批量遮罩数学运算 |
 | Mask Batch Range | 按 `start_index`、`step` 与最终 `num_frame` 从遮罩批次取样；`num_frame=0` 时从起点一直取到末尾 |
 | Mask Batch Split | 智能遮罩批次拆分器，支持正向/反向拆分模式和增强的边界条件处理 |
@@ -858,19 +869,19 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | String Resolution Jimeng | 从输入图像推断最接近的即梦分辨率档位（`1k` / `2k` / `4k`）；未连接图像时透传所选标签 |
 | String Resolution Doubao Seedream 5.0 Pro | 从输入图像推断最接近的 Doubao Seedream 5.0 Pro 分辨率档位（`1k` / `1.5k` / `2k`）；未连接图像时透传所选标签 |
 | String Resolution Qwen Image 3.0 Pro | 从输入图像推断最接近的 Qwen Image 3.0 Pro 分辨率档位（`1k` / `2k`）；未连接图像时透传所选标签 |
-| String Resolution Seedance 2.5 Multimodal Video | 从输入视频推断最接近的 Seedance 2.5 分辨率档位（`480p` / `720p` / `1080p` / `2k` / `4k`）；未连接视频时透传所选标签 |
+| String Resolution Seedance 2.5 Multimodal Video | 从输入视频或视频列表逐项推断最接近的 Seedance 2.5 分辨率档位（`480p` / `720p` / `1080p` / `2k` / `4k`）并返回标签列表；未连接视频时透传所选标签 |
 
 ### 🔗 多输入节点
 | 节点名称 | 功能描述 |
 |---------|----------|
-| Multi String Join | 动态多输入字符串连接（`string_1` 为纯插槽），支持 `{input}` 变量与注释/三引号过滤，可自定义分隔符 |
-| Multi Image Batch | 从动态 `image_X` 构建批次，支持 crop/pad/stretch 尺寸统一，并在任一输入带 alpha 时自动保留 RGBA |
+| Multi String Join | 动态多输入字符串连接（`string_1` 为纯插槽），支持列表展开拼接、`{input}` 变量与注释/三引号过滤，可自定义分隔符 |
+| Multi Image Batch | 从动态 `image_X` 构建批次，支持列表输入展开、crop/pad/stretch 尺寸统一，并在任一输入带 alpha 时自动保留 RGBA |
 | Multi Image List | 从动态 `image_X` 批次或列表输入构建 `image_list`，并拆分为单张图像列表项 |
-| Multi Image Overlay | 按顺序叠加多个图像图层，支持 alpha 合成、尺寸适应，并在任一输入带 alpha 时自动保留 RGBA |
-| Multi Image Stitch | 动态多图像拼接，支持方向、尺寸匹配、间距与填充颜色，并在任一输入带 alpha 时自动保留 RGBA |
-| Multi Mask Batch | 从动态 `mask_X` 构建批次，支持 crop/pad/stretch 尺寸统一与灰度填充 |
-| Multi Mask Math Ops | 动态多遮罩运算（交/并/差/异或），支持批次广播与统一尺寸 |
-| Multi Video Stitch | 将动态 `video_X` 输入首尾拼接为一段视频，支持 crop/pad/stretch 尺寸统一、可选 `get_video_size` 参考尺寸，并可配置填充颜色与帧率 |
+| Multi Image Overlay | 按顺序叠加多个图像图层，支持列表输入合并为批次、alpha 合成、尺寸适应，并在任一输入带 alpha 时自动保留 RGBA |
+| Multi Image Stitch | 动态多图像拼接，支持列表输入合并为批次、方向、尺寸匹配、间距与填充颜色，并在任一输入带 alpha 时自动保留 RGBA |
+| Multi Mask Batch | 从动态 `mask_X` 构建批次，支持列表输入展开、crop/pad/stretch 尺寸统一与灰度填充 |
+| Multi Mask Math Ops | 动态多遮罩运算（交/并/差/异或），支持列表输入拆分、批次广播与统一尺寸 |
+| Multi Video Stitch | 将动态 `video_X` 输入首尾拼接；每个 `video_X` 可接单个视频或 VIDEO 列表（如 Load Zip 的 video 输出），按批次索引对齐并广播单个视频，输出 VIDEO LIST；支持 crop/pad/stretch 尺寸统一、可选 `get_video_size` 参考尺寸与填充颜色/帧率 |
 
 ### 🗂️ 数据节点
 | 节点名称 | 功能描述 |
@@ -906,20 +917,20 @@ git clone https://github.com/1hew/ComfyUI-1hewNodes
 | Save SVG | 原样保存 ComfyUI 的 `SVG` 类型，展开 `<use>` 引用并把 `<image href>` 改为 `xlink:href`——让 Gemini SVG 在 Illustrator 中正常打开且文字、分组与原始背景位图都在；支持输出/临时目录、自动编号与 prompt/workflow 元数据 |
 | Save Text | 将文本/字典/列表/数字等通配输入保存为 `txt` / `csv` / `md` / `json`（固定 UTF-8），支持自动编号、元数据与仅预览模式 |
 | Save Video by Image | 将图像批次编码为视频，支持可选音频混流与 Alpha 输出策略 |
-| Save Video | 保存 VIDEO 对象并返回路径，沿用容器扩展名、生成 Alpha 预览，并在节点内以可缩放网格展示全部保存结果（点击进入 `Load Video` 风格单视频预览，支持切换与返回网格） |
+| Save Video | 保存 VIDEO 对象并返回路径，沿用容器扩展名、生成 Alpha 预览，并在节点内以可缩放网格展示全部保存结果（点击进入 `Load Video` 风格单视频预览，同行显示尺寸、分:秒:帧时间与 fps，支持切换与返回网格） |
 | Save Zip | 将 ComfyUI output 目录内的文件或目录打包为 zip，保留相对输出目录的成员路径，支持路径安全限制、过滤、自动编号与原子写入 |
 
 
 ### 🎛️ 条件编码节点
 | 节点名称 | 功能描述 |
 |---------|----------|
-| Text Encode Qwen Image Edit | Qwen 图文编辑条件编码，支持多图视觉编码、尺寸保持策略与参考潜空间 |
+| Text Encode Qwen Image Edit | Qwen 图文编辑条件编码，支持图像列表展平、多图视觉编码、尺寸保持策略与参考潜空间 |
 
 
 ### 🔊 音频节点
 | 节点名称 | 功能描述 |
 |---------|----------|
-| Audio Duration | 获取音频时长（秒）|
+| Audio Duration | 获取音频时长（秒）；支持音频列表逐项输出时长列表 |
 
 
 

@@ -8,8 +8,8 @@
 | ---- | ---- | ---- | ------- | ----- | ----------- |
 | `fit` | - | COMBO | `pad` | `crop` / `pad` / `stretch` | Alignment mode. |
 | `pad_color` | - | STRING | `1.0` | color name/HEX/RGB/`edge`/`average`/`extend`/`mirror` | Padding color or strategy. |
-| `image_1` | - | IMAGE | - | - | First image; defines reference size. |
-| `image_2…image_N` | optional | IMAGE | - | - | Additional images recognized by numeric suffix ordering.
+| `image_1` | - | IMAGE/LIST | - | - | First image or image list; its first item defines the reference size. |
+| `image_2…image_N` | optional | IMAGE/LIST | - | - | Additional images or image lists recognized by numeric suffix ordering.
 
 ## Outputs
 
@@ -28,6 +28,7 @@
 - Advanced padding: `extend` replicate, `mirror` reflect (segmented), `edge` per-side averages, `average` global average, or explicit colors.
 - Transparent padding: an empty `pad_color` (or `transparent`) outputs RGBA — opaque content with `(0,0,0,0)` padding — and 3-channel input is expanded to 4 channels.
 - Ordering: collects `image_*` inputs by numeric suffix to preserve sequence.
+- Whole-list input: the node declares `is_input_list`; any port accepts a single image, an image batch, or a list (e.g. `Load Zip`). List items are expanded in port order, aligned to the same reference size, and merged into one batch. Empty-list ports are ignored; all-empty returns a zero-frame batch.
 
 ## Typical Usage
 

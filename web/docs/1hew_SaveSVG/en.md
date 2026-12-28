@@ -6,9 +6,9 @@
 
 | Name | Port | Type | Default | Range | Description |
 | ---- | ---- | ---- | ------- | ----- | ----------- |
-| `svg` | optional | SVG | - | - | SVG value to save; when absent, the node finishes with an empty output. |
+| `svg` | optional | SVG | - | - | SVG value or SVG list to save (list items are saved one by one); when absent (unconnected or an empty list) the node finishes with an empty output. |
 | `filename` | - | STRING | `svg/ComfyUI` | - | Save prefix or absolute path; auto-increment numbering is appended when enabled. |
-| `auto_increment` | - | BOOLEAN | `true` | - | When true, uses ComfyUI numbering (highest same-prefix number +1); when false, uses a fixed filename and overwrites. |
+| `auto_increment` | - | BOOLEAN | `true` | - | When true, uses ComfyUI numbering (highest same-prefix number +1); when false, uses a fixed filename and overwrites (from the 2nd SVG list item onward `_001`, `_002` suffixes are appended). |
 | `save_output` | - | BOOLEAN | `true` | - | Write files when enabled; when disabled, writes only a temp preview and returns an empty path. |
 | `save_metadata` | - | BOOLEAN | `true` | - | When true, replaces any existing ComfyUI metadata block with this run's prompt/workflow; when false, removes it. |
 
@@ -16,7 +16,7 @@
 
 | Name | Type | Description |
 |------|------|-------------|
-| `file_path` | STRING | Absolute path of each saved file, one per line for SVG batches. |
+| `file_path` | STRING | Absolute path of each saved file, one per line for multiple SVGs (batch or list). |
 
 ## Features
 
@@ -26,7 +26,7 @@
 - Use expansion (automatic): internal `<use>` references are cloned in place (presentation attributes such as `fill` / `style` inherited, `x` / `y` turned into a translate), so Illustrator imports the text and group content instead of an empty group.
 - Raster reference compatibility (automatic): `<image href>` becomes `xlink:href` with `xmlns:xlink` declared; Illustrator 2024 creates a placed item for plain `href` but renders no pixels.
 - Other vector content untouched: `<g>` / `<text>` / `<path>` / `<style>` layers and the root `viewBox` are never altered.
-- Batch and paths: each SVG in the batch is saved separately; absolute filename prefixes bypass the output directory.
+- Batch and paths: each SVG in a batch or list is saved separately and returns multi-line paths; an empty list returns an empty output without writing files and clears the old preview; absolute filename prefixes bypass the output directory.
 
 ## Typical Usage
 

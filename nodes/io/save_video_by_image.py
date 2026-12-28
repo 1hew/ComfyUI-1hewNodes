@@ -26,6 +26,7 @@ from ...utils._file_ops import (
     split_prefix_to_dir_and_stem,
     remove_file_with_retries,
 )
+from ...utils._list_inputs import first_input
 
 try:
     from comfy.utils import ProgressBar
@@ -88,6 +89,73 @@ def _save_waveform_wav(path: str, waveform: torch.Tensor, sample_rate) -> None:
         handle.writeframes(pcm.tobytes())
 
 
+def _first_audio(value):
+    """从列表或单值形式的 audio 输入中取出第一个可用音频。"""
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            audio = _first_audio(item)
+            if audio is not None:
+                return audio
+        return None
+    return value
+
+
+def _combine_images(image) -> Optional[torch.Tensor]:
+    """把 image 输入（单个批次或列表输出的多项）合并为一个帧批次张量。
+
+    列表输出的上游（例如 Load Zip 的 image 输出）在 is_input_list 下会整包传入；
+    这里按顺序拼接为一整段视频，空列表返回 None，避免触发 ComfyUI 对空列表做
+    逐项映射时抛出的 IndexError。
+    """
+    if image is None:
+        return None
+    if isinstance(image, torch.Tensor):
+        if image.ndim == 3:
+            return image.unsqueeze(0)
+        return image
+    if not isinstance(image, (list, tuple)):
+        return None
+
+    frames: list[torch.Tensor] = []
+    for item in image:
+        tensor = _combine_images(item)
+        if tensor is None or tensor.numel() == 0:
+            continue
+        if tensor.ndim == 3:
+            tensor = tensor.unsqueeze(0)
+        if tensor.ndim != 4:
+            raise ValueError(
+                f"image 必须是 [帧, 高, 宽, 通道] 的批次张量，收到形状 {tuple(tensor.shape)}"
+            )
+        frames.append(tensor)
+
+    if not frames:
+        return None
+    if len(frames) == 1:
+        return frames[0]
+
+    channels = {int(frame.shape[-1]) for frame in frames}
+    if len(channels) > 1:
+        raise ValueError(f"图像列表的通道数不一致: {sorted(channels)}")
+
+    max_height = max(int(frame.shape[-3]) for frame in frames)
+    max_width = max(int(frame.shape[-2]) for frame in frames)
+    padded: list[torch.Tensor] = []
+    for frame in frames:
+        pad_h = max_height - int(frame.shape[-3])
+        pad_w = max_width - int(frame.shape[-2])
+        if pad_h > 0 or pad_w > 0:
+            # 4D 张量 [帧, 高, 宽, 通道] 的最后三维依次为 通道 / 宽 / 高
+            frame = functional.pad(
+                frame,
+                (0, 0, 0, pad_w, 0, pad_h),
+                mode="constant",
+                value=0,
+            )
+        padded.append(frame)
+    return torch.cat(padded, dim=0)
+
+
 class SaveVideoByImage(io.ComfyNode):
     @classmethod
     def define_schema(cls):
@@ -95,8 +163,18 @@ class SaveVideoByImage(io.ComfyNode):
             node_id="1hew_SaveVideoByImage",
             display_name="Save Video by Image",
             category="1hewNodes/io",
+            # 列表输入（如 Load Zip 的 image 输出）必须整包接收：否则 ComfyUI 会逐项
+            # 映射调用，空列表时在 slice_dict 取 v[-1] 抛 IndexError，导致整条 prompt 中止。
+            is_input_list=True,
             inputs=[
-                io.Image.Input("image", optional=True, tooltip="要保存为视频的图像批次；为空时节点直接通过。"),
+                io.Image.Input(
+                    "image",
+                    optional=True,
+                    tooltip=(
+                        "要保存为视频的图像批次；接列表输出（如 Load Zip）时按顺序合并为"
+                        "一个视频；为空时节点直接通过。"
+                    ),
+                ),
                 io.Audio.Input("audio", optional=True),
                 io.Float.Input("fps", default=8.0, min=0.01, max=120.0, step=0.01),
                 io.String.Input("filename", default="video/ComfyUI"),
@@ -126,8 +204,20 @@ class SaveVideoByImage(io.ComfyNode):
         save_metadata: bool = True,
         audio: Optional[dict] = None,
     ) -> io.NodeOutput:
+        image = _combine_images(image)
         if image is None or int(image.shape[0]) == 0:
-            return io.NodeOutput()
+            # Same empty payload as Save Video so the in-node gallery clears
+            # any video left over from the previous run.
+            return io.NodeOutput(ui={"video": []})
+
+        fps_value = first_input(fps, 8.0)
+        fps = 8.0 if fps_value is None else float(fps_value)
+        filename_value = first_input(filename, "")
+        filename = "" if filename_value is None else str(filename_value)
+        auto_increment = bool(first_input(auto_increment, True))
+        save_output = bool(first_input(save_output, True))
+        save_metadata = bool(first_input(save_metadata, True))
+        audio = _first_audio(audio)
 
         images = image
         height, width, channels = images.shape[1:]
@@ -369,23 +459,32 @@ class SaveVideoByImage(io.ComfyNode):
                 await remove_file_with_retries(audio_path)
 
         file_path = os.path.abspath(path)
-
-        return io.NodeOutput(
-            file_path,
-            ui=ui.PreviewVideo(
-                [
-                    ui.SavedResult(
-                        preview_file,
-                        preview_subfolder,
-                        (
-                            io.FolderType.temp
-                            if (has_alpha and save_output)
-                            else output_type
-                        ),
-                    )
-                ]
-            )
+        preview_path_abs = os.path.abspath(preview_path or path)
+        frame_total = int(images.shape[0])
+        preview = ui.SavedResult(
+            preview_file,
+            preview_subfolder,
+            (
+                io.FolderType.temp
+                if (has_alpha and save_output)
+                else output_type
+            ),
         )
+        if isinstance(preview, dict):
+            # The custom "video" list feeds the shared Save Video gallery, so
+            # this node shows the same single-video view (dimensions · timecode
+            # · fps, D/F frame stepping, click pause/resume, hover audio).
+            preview["path"] = preview_path_abs
+            preview["download_path"] = file_path
+            preview["has_alpha"] = bool(has_alpha)
+            preview["metadata"] = {
+                "width": int(width),
+                "height": int(height),
+                "fps": float(fps),
+                "frame_count": frame_total,
+                "duration": (float(frame_total) / float(fps)) if fps > 0 else 0.0,
+            }
+        return io.NodeOutput(file_path, ui={"video": [preview]})
 
     @classmethod
     async def ffmpeg_encode(

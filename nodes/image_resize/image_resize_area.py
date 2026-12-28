@@ -487,6 +487,19 @@ class ImageResizeArea(io.ComfyNode):
             except (ValueError, IndexError):
                 pass
 
+        hex_text = color_str[1:] if color_str.startswith("#") else color_str
+        if len(hex_text) in (3, 6):
+            try:
+                if len(hex_text) == 3:
+                    hex_text = "".join(ch * 2 for ch in hex_text)
+                return (
+                    int(hex_text[0:2], 16),
+                    int(hex_text[2:4], 16),
+                    int(hex_text[4:6], 16),
+                )
+            except ValueError:
+                pass
+
         try:
             return ImageColor.getrgb(color_str)
         except ValueError:

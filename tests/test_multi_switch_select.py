@@ -239,48 +239,48 @@ def test_execute_routes_only_selected_inputs():
             input_4="d",
         )
     )
-    assert out == ("a", "b", None, "d") + (None,) * 46
+    assert out == (["a"], ["b"], [None], ["d"]) + ([None],) * 46
 
 
 def test_execute_colon_form_selects_one_and_three():
     out = asyncio.run(
         MULTI.execute(select="[1:3]", input_1="a", input_2="b", input_3="c")
     )
-    assert out[0] == "a"
-    assert out[1] is None
-    assert out[2] == "c"
+    assert out[0] == ["a"]
+    assert out[1] == [None]
+    assert out[2] == ["c"]
 
 
 def test_execute_range_selects_contiguous():
     out = asyncio.run(
         MULTI.execute(select="1-3", input_1="a", input_2="b", input_3="c")
     )
-    assert out[:3] == ("a", "b", "c")
+    assert out[:3] == (["a"], ["b"], ["c"])
 
 
 def test_execute_resolves_negative_against_connected_size():
     out = asyncio.run(MULTI.execute(select="-1", input_1="a", input_4="d"))
-    assert out[0] is None
-    assert out[3] == "d"
+    assert out[0] == [None]
+    assert out[3] == ["d"]
 
 
 def test_execute_select_all_routes_every_connected_input():
     out = asyncio.run(
         MULTI.execute(select="all", input_1="a", input_2="b", input_3="c")
     )
-    assert out[:3] == ("a", "b", "c")
-    assert out[3:] == (None,) * 47
+    assert out[:3] == (["a"], ["b"], ["c"])
+    assert out[3:] == ([None],) * 47
 
 
 def test_execute_unmatched_select_outputs_all_none():
     out = asyncio.run(MULTI.execute(select="0", input_1="a"))
-    assert all(value is None for value in out)
+    assert all(value == [None] for value in out)
 
 
 def test_execute_selected_but_unconnected_input_is_none():
     out = asyncio.run(MULTI.execute(select="1,3", input_1="a", input_2="b"))
-    assert out[0] == "a"
-    assert out[2] is None
+    assert out[0] == ["a"]
+    assert out[2] == [None]
 
 
 def test_validate_inputs_accepts_input_types_compat_argument():
@@ -289,5 +289,31 @@ def test_validate_inputs_accepts_input_types_compat_argument():
 
 def test_execute_accepts_legacy_numeric_select():
     out = asyncio.run(MULTI.execute(select=2, input_2="b"))
-    assert out[1] == "b"
-    assert sum(value is not None for value in out) == 1
+    assert out[1] == ["b"]
+    assert sum(value != [None] for value in out) == 1
+
+
+def test_execute_batches_list_inputs_and_broadcasts():
+    out = asyncio.run(
+        MULTI.execute(select=["1", "2"], input_1=["a", "b"], input_2=["c"])
+    )
+    assert out[0] == ["a", "b"]
+    assert out[1] == ["c", "c"]
+    assert out[2] == [None, None]
+
+
+def test_execute_empty_selected_list_is_safe():
+    out = asyncio.run(MULTI.execute(select=["1"], input_1=[]))
+    assert all(value == [] for value in out)
+
+
+def test_lazy_status_handles_input_list_wrappers():
+    assert MULTI.check_lazy_status(select=["1"], input_1=(None,)) == ["input_1"]
+    assert MULTI.check_lazy_status(select=["1"], input_1=["resolved"]) == []
+    assert MULTI.check_lazy_status(select=["1"], input_1=[]) == []
+
+
+def test_schema_declares_list_in_and_list_out():
+    MULTI_SELECT = MULTI.define_schema()
+    assert MULTI_SELECT["is_input_list"] is True
+    assert all(output["is_output_list"] is True for output in MULTI_SELECT["outputs"])

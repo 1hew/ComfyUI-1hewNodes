@@ -8,6 +8,7 @@ class ImageBatchToList(io.ComfyNode):
             node_id="1hew_ImageBatchToList",
             display_name="Image Batch to List",
             category="1hewNodes/conversion",
+            is_input_list=True,
             inputs=[
                 io.Image.Input("image_batch"),
             ],
@@ -17,9 +18,18 @@ class ImageBatchToList(io.ComfyNode):
         )
 
     @classmethod
-    async def execute(cls, image_batch) -> io.NodeOutput:
-        if image_batch is None or image_batch.shape[0] == 0:
-            return io.NodeOutput([])
-        image_list = [image_batch[i:i+1] for i in range(image_batch.shape[0])]
+    def _iter_batches(cls, value):
+        if isinstance(value, (list, tuple)):
+            for item in value:
+                yield from cls._iter_batches(item)
+        elif value is not None:
+            yield value
+
+    @classmethod
+    async def execute(cls, image_batch=None) -> io.NodeOutput:
+        image_list = []
+        for batch in cls._iter_batches(image_batch):
+            frames = getattr(batch, "shape", (0,))[0]
+            image_list.extend(batch[i : i + 1] for i in range(frames))
         return io.NodeOutput(image_list)
 

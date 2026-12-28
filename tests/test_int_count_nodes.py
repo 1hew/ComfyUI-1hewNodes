@@ -98,6 +98,11 @@ def test_schema_declares_one_dynamic_wildcard_family_per_node():
     assert text["inputs"][0]["id"] == "text_1"
     assert text["inputs"][0]["type"] == "*"
 
+    for node in (IMAGE, VIDEO):
+        schema = node.define_schema()
+        assert schema["is_input_list"] is True
+        assert schema["accept_all_inputs"] is True
+
 
 # ----------------------------------------------------------------------- mask
 
@@ -211,3 +216,21 @@ def test_video_count_counts_present_objects():
     assert _run(VIDEO, video_1=object())[0] == 1
     assert _run(VIDEO, video_1=None)[0] == 0
     assert _run(VIDEO, video_2=object(), video_3=object())[0] == 2
+
+
+def test_image_count_accepts_list_outputs_whole():
+    images = [
+        torch.ones(1, 8, 8, 3),
+        torch.zeros(1, 8, 8, 3),
+        torch.ones(2, 8, 8, 3),
+    ]
+    assert _run(IMAGE, image_1=images)[0] == 3
+    assert _run(IMAGE, image_2=images, image_3=[torch.ones(1, 4, 4, 3)])[0] == 4
+    assert _run(IMAGE, image_1=[])[0] == 0
+
+
+def test_video_count_accepts_list_outputs_whole():
+    videos = [object(), None, object()]
+    assert _run(VIDEO, video_1=videos)[0] == 2
+    assert _run(VIDEO, video_2=videos)[0] == 2
+    assert _run(VIDEO, video_1=[])[0] == 0

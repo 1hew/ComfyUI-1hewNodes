@@ -6,14 +6,14 @@
 
 | Name | Port | Type | Default | Range | Description |
 | ---- | ---- | ---- | ------- | ----- | ----------- |
-| `selection` | - | COMBO | `480p` | `480p` / `720p` / `1080p` / `2k` / `4k` | Manual resolution label used when `video` is not connected. |
-| `video` | optional | VIDEO | - | - | Input video used to infer the nearest resolution tier. |
+| `selection` | - | COMBO | `480p` | `480p` / `720p` / `1080p` / `2k` / `4k` | Manual resolution label used when `video` is unconnected or a single item's size cannot be read. |
+| `video` | optional | VIDEO/LIST | - | - | Input video or video list; each item's nearest resolution tier is inferred. |
 
 ## Outputs
 
 | Name | Type | Description |
 |------|------|-------------|
-| `string` | STRING | Resolution label string, ready to connect to an API node's `resolution` input. |
+| `string` | STRING_LIST | Resolution labels in input order, ready to connect to an API node's `resolution` input. |
 
 ## Tiers and target areas
 
@@ -30,7 +30,8 @@
 - Tiers: `480p` / `720p` / `1080p` / `2k` / `4k`, matching the usual `resolution` tiers of the Seedance 2.5 multimodal video node (`native1080p` is not part of the inference).
 - Area-based matching: compares the video's total pixel area against the tier target areas and picks the nearest in log space, consistent with the image `String Resolution` nodes in this family.
 - Portrait-safe: matching is by area, not by a single side, so a `1080x1920` video is still classified as `1080p`.
-- Manual fallback: returns the selected label directly when no video is connected or its size cannot be read.
+- Manual fallback: returns `[selection]` when no video is connected; an unreadable item in a list falls back to `selection` for that item.
+- List batching: `video` accepts a single video or a video list (e.g. `Load Zip`), returning labels in input order; an empty list returns `[]`.
 
 ## Typical Usage
 

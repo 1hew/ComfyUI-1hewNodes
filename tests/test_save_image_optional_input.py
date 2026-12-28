@@ -144,6 +144,52 @@ class SaveImageOptionalInputTests(unittest.TestCase):
         self.assertEqual(self.saved_calls[0]["shape"], (2, 8, 8, 3))
 
 
+    def test_image_list_is_saved_in_one_call(self):
+        images = [
+            torch.zeros((2, 8, 8, 3), dtype=torch.float32),
+            torch.zeros((1, 8, 8, 3), dtype=torch.float32),
+        ]
+        result = asyncio.run(
+            self.module.SaveImage.execute(
+                image=images,
+                filename="image/ComfyUI",
+                auto_increment=True,
+                save_output=False,
+                save_metadata=False,
+            )
+        )
+        self.assertEqual(result.values, ("",))
+        self.assertEqual(
+            [call["shape"] for call in self.saved_calls],
+            [(2, 8, 8, 3), (1, 8, 8, 3)],
+        )
+        self.assertEqual(len(result.ui[1]), 2)
+
+    def test_empty_image_list_is_noop(self):
+        result = asyncio.run(self.module.SaveImage.execute(image=[]))
+        self.assertEqual(result.values, ())
+        self.assertEqual(result.ui, ("saved", []))
+        self.assertEqual(self.saved_calls, [])
+
+    def test_none_wrapped_image_is_noop(self):
+        result = asyncio.run(self.module.SaveImage.execute(image=(None,)))
+        self.assertEqual(result.values, ())
+        self.assertEqual(self.saved_calls, [])
+
+    def test_wrapped_widget_inputs_are_unwrapped(self):
+        image = torch.zeros((1, 8, 8, 3), dtype=torch.float32)
+        result = asyncio.run(
+            self.module.SaveImage.execute(
+                image=[image],
+                filename=["wrapped"],
+                auto_increment=[True],
+                save_output=[False],
+                save_metadata=[False],
+            )
+        )
+        self.assertEqual(result.values, ("",))
+        self.assertEqual(self.saved_calls[0]["filename_prefix"], "wrapped")
+
 _FUNCTION_DEFS = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 

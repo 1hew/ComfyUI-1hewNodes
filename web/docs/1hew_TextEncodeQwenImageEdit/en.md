@@ -8,7 +8,7 @@
 | ---- | ---- | ---- | ------- | ----- | ----------- |
 | `clip` | - | CLIP | - | - | Qwen Image Edit-compatible CLIP model used for tokenize and encode. |
 | `vae` | optional | VAE | - | - | When connected, the node generates `reference_latents` for each provided image. |
-| `image_1` | optional | IMAGE | - | - | First input image. The UI supports dynamic `image_2..image_10` ports. |
+| `image_1` | optional | IMAGE/LIST | - | - | First input image or image list. The UI supports dynamic `image_2..image_10` ports. |
 | `prompt` | - | STRING(multiline) | `""` | - | User instruction appended after the image placeholders. |
 | `reference_skip_prep` | - | COMBO | `first` | `none` / `first` / `all` | Reference-latents strategy for preserving original size on 8-aligned inputs. |
 | `reference_sq_area` | - | INT | 1024 | 64-8192 | Side length used to derive the target area (`reference_sq_area²`) for reference-latents normalization. |
@@ -26,6 +26,7 @@
 - Vision resize modes: provides `crop`, `pad`, `stretch`, and `area` for stable vision-encoder input preparation.
 - Reference latents: generates per-image VAE latents and attaches them to the conditioning for reference-based image editing.
 - 8-alignment aware: preserves original VAE encode size on 8-aligned images according to `reference_skip_prep`.
+- Whole-list input: the node declares `is_input_list` and receives every dynamic `image_*` port; list items (such as `Load Zip`'s `image`) are flattened recursively in port order before building `Picture` placeholders and reference latents; an empty list counts as no image. Linked `clip`/`vae` and text/widget values are unwrapped from list slots instead of being treated as lists.
 
 ## `vision_embed` Modes
 

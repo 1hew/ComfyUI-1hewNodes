@@ -6,7 +6,7 @@
 
 | Name | Port | Type | Default | Range | Description |
 | ---- | ---- | ---- | ------- | ----- | ----------- |
-| `image_batch` | - | IMAGE | - | - | Input image batch (`B×H×W×C`). |
+| `image_batch` | - | IMAGE/LIST | - | - | Input image batch (`B×H×W×C`) or image list. |
 
 ## Outputs
 
@@ -17,7 +17,8 @@
 ## Features
 
 - Deterministic splitting: slices by index and keeps per-frame tensors as `B=1` batches.
-- Empty handling: returns an empty list when input is `None` or has `B=0`.
+- Empty handling: returns an empty list when input is `None`, an empty list, or has `B=0`.
+- List-compatible: the node declares `is_input_list`, so it accepts upstream list outputs whole (such as `Load Zip`), splitting each batch tensor by frame into one ordered list.
 - Compatibility: downstream nodes that accept list inputs can consume the output directly.
 
 ## Typical Usage

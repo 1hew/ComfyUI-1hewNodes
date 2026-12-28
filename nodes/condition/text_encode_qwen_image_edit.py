@@ -5,6 +5,8 @@ import torch
 import torch.nn.functional as F
 from comfy_api.latest import io
 
+from ...utils._list_inputs import first_input, flatten_list_input
+
 
 class TextEncodeQwenImageEdit(io.ComfyNode):
     @classmethod
@@ -22,6 +24,8 @@ class TextEncodeQwenImageEdit(io.ComfyNode):
             node_id="1hew_TextEncodeQwenImageEdit",
             display_name="Text Encode Qwen Image Edit",
             category="1hewNodes/condition",
+            is_input_list=True,
+            accept_all_inputs=True,
             inputs=inputs,
             outputs=[io.Custom("CONDITIONING").Output(display_name="conditioning")],
         )
@@ -29,14 +33,20 @@ class TextEncodeQwenImageEdit(io.ComfyNode):
     @classmethod
     async def execute(
         cls,
-        clip,
-        prompt,
+        clip=None,
+        prompt=None,
         vae=None,
-        reference_skip_prep="first",
-        vision_embed="area",
-        reference_sq_area=1024,
+        reference_skip_prep=None,
+        vision_embed=None,
+        reference_sq_area=None,
         **kwargs,
     ) -> io.NodeOutput:
+        clip = first_input(clip)
+        vae = first_input(vae)
+        prompt = first_input(prompt, "")
+        reference_skip_prep = first_input(reference_skip_prep, "first")
+        vision_embed = first_input(vision_embed, "area")
+        reference_sq_area = int(first_input(reference_sq_area, 1024))
         images_vl = []
         ref_latents = []
 
@@ -153,4 +163,7 @@ class TextEncodeQwenImageEdit(io.ComfyNode):
                 continue
             ordered.append((int(suf), value))
         ordered.sort(key=lambda x: x[0])
-        return [image for _, image in ordered]
+        images = []
+        for _, value in ordered:
+            images.extend(flatten_list_input(value))
+        return images

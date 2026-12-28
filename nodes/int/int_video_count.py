@@ -13,6 +13,8 @@ class IntVideoCount(io.ComfyNode):
             node_id="1hew_IntVideoCount",
             display_name="Int Video Count",
             category="1hewNodes/int",
+            is_input_list=True,
+            accept_all_inputs=True,
             inputs=[
                 io.Video.Input("video_1", optional=True),
             ],

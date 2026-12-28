@@ -16,6 +16,7 @@ from typing import Any, Optional
 
 from comfy_api.latest import io
 
+from ....utils._list_inputs import first_input, flatten_list_input
 from ....utils._text_ops import (
     match_resolution,
 )
@@ -42,28 +43,43 @@ class StringResolutionSeedance25MultimodalVideo(io.ComfyNode):
                 "从输入视频推断最接近的 Seedance 2.5 分辨率档位（480p / 720p / 1080p / 2k / 4k）；"
                 "未连接视频时透传所选标签。与 1hewOffice 的 RunningHub Seedance 2.5 多模态视频节点成对使用。"
             ),
+            is_input_list=True,
             inputs=[
                 io.Combo.Input("selection", options=cls.RESOLUTION_LABELS, default="480p"),
                 io.Video.Input("video", optional=True),
             ],
             outputs=[
-                io.String.Output(display_name="string"),
+                io.String.Output(display_name="string", is_output_list=True),
             ],
         )
 
     @classmethod
     async def execute(
         cls,
-        selection: str,
+        selection: str = "480p",
         video: Any = None,
     ) -> io.NodeOutput:
+        selection = first_input(selection, "480p")
         fallback = selection if selection in cls.RESOLUTION_LABELS else "480p"
-        size = cls._probe_size(video)
-        if size is None:
-            return io.NodeOutput(fallback)
+        if video is None:
+            return io.NodeOutput([fallback])
 
-        width, height = size
-        return io.NodeOutput(match_resolution(cls, width, height))
+        if isinstance(video, (list, tuple)):
+            videos = flatten_list_input(video)
+            if not videos:
+                return io.NodeOutput([])
+        else:
+            videos = [video]
+
+        labels = []
+        for item in videos:
+            size = cls._probe_size(item)
+            if size is None:
+                labels.append(fallback)
+            else:
+                width, height = size
+                labels.append(match_resolution(cls, width, height))
+        return io.NodeOutput(labels)
 
     @classmethod
     def _probe_size(cls, video: Any) -> Optional[tuple[int, int]]:

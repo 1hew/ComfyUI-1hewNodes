@@ -13,6 +13,8 @@ from ...utils._image_ops import (
     parse_spacing_color,
     resolve_pad_fill,
 )
+from ...utils._list_inputs import first_input
+from ...utils._media_batch_ops import image_input_to_batch
 
 
 class ImageMainStitch(io.ComfyNode):
@@ -26,6 +28,8 @@ class ImageMainStitch(io.ComfyNode):
             node_id="1hew_ImageMainStitch",
             display_name="Image Main Stitch",
             category="1hewNodes/image",
+            is_input_list=True,
+            accept_all_inputs=True,
             inputs=[
                 io.Image.Input("image_1"),
                 io.Image.Input("image_2", optional=True),
@@ -45,23 +49,36 @@ class ImageMainStitch(io.ComfyNode):
     @classmethod
     async def execute(
         cls,
-        image_1: torch.Tensor,
-        direction: str,
-        match_image_size: bool,
-        spacing_width: int,
-        spacing_color: str,
-        pad_color: str,
-        image_2: torch.Tensor | None = None,
-        image_3: torch.Tensor | None = None,
+        image_1=None,
+        direction=None,
+        match_image_size=None,
+        spacing_width=None,
+        spacing_color=None,
+        pad_color=None,
+        image_2=None,
+        image_3=None,
         **kwargs,
     ) -> io.NodeOutput:
-        a = image_1.to(dtype=torch.float32).clamp(0.0, 1.0)
+        direction = first_input(direction, "left")
+        match_image_size = bool(first_input(match_image_size, True))
+        spacing_width = int(first_input(spacing_width, 10))
+        spacing_color = first_input(spacing_color, "1.0")
+        pad_color = first_input(pad_color, "1.0")
+        a = image_input_to_batch(image_1)
+        if a is None:
+            return io.NodeOutput(
+                torch.zeros((0, 64, 64, 3), dtype=torch.float32),
+                torch.zeros((0, 64, 64), dtype=torch.float32),
+            )
+        a = a.to(dtype=torch.float32).clamp(0.0, 1.0)
         device = a.device
         others = []
-        if image_2 is not None:
-            others.append(image_2.to(dtype=torch.float32, device=device).clamp(0.0, 1.0))
-        if image_3 is not None:
-            others.append(image_3.to(dtype=torch.float32, device=device).clamp(0.0, 1.0))
+        for value in (image_2, image_3):
+            batch = image_input_to_batch(value)
+            if batch is not None:
+                others.append(
+                    batch.to(dtype=torch.float32, device=device).clamp(0.0, 1.0)
+                )
         ordered = []
         for k in kwargs.keys():
             if k.startswith("image_"):
@@ -72,13 +89,12 @@ class ImageMainStitch(io.ComfyNode):
                         ordered.append((idx, k))
         ordered.sort(key=lambda x: x[0])
         for _, key in ordered:
-            val = kwargs.get(key)
-            if val is None:
+            batch = image_input_to_batch(kwargs.get(key))
+            if batch is None:
                 continue
-            if isinstance(val, torch.Tensor):
-                others.append(val.to(dtype=torch.float32, device=device).clamp(0.0, 1.0))
-            else:
-                others.append(torch.zeros_like(a))
+            others.append(
+                batch.to(dtype=torch.float32, device=device).clamp(0.0, 1.0)
+            )
 
         target_channels = 4 if (
             pad_color_is_transparent(pad_color)

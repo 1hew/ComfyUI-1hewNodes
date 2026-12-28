@@ -8,6 +8,7 @@ metadata skip, and the marker agreement with the front-end parser.
 
 import asyncio
 import importlib
+import os
 import sys
 import types
 import unittest
@@ -199,9 +200,10 @@ class SaveTextMetadataTests(unittest.TestCase):
             "1hew_SaveText": self.save_text_module.SaveText.define_schema(),
             "1hew_LoadText": self.load_text_module.LoadText.define_schema(),
         }
-        # The data nodes are only checked through their declared ids: loading
+        # Data and image nodes are only checked through their declared ids: loading
         # them here would need the utils package, which this test does not build.
         declared = {
+            "1hew_ImageIslandSplit": "nodes/image_crop/image_island_split.py",
             "1hew_DataPathExtract": "nodes/data/data_path_extract.py",
             "1hew_DataPathReplace": "nodes/data/data_path_replace.py",
         }
@@ -325,12 +327,21 @@ class SaveTextMetadataTests(unittest.TestCase):
         self._attach_hidden({"nodes": [], "links": []}, {})
 
         list_result = self._execute(
-            [1, {"a": 2}], format="txt", save_metadata=False
+            ["first", {"a": 2}], format="txt", save_metadata=False
         )
-        list_text = Path(list_result.values[0]).read_text(encoding="utf-8")
+        list_paths = list_result.values[0].split("\n")
         self.assertEqual(
-            list_text, '[\n  1,\n  {\n    "a": 2\n  }\n]'
+            [Path(path).name for path in list_paths],
+            ["metadata.txt", "metadata_001.txt"],
         )
+        self.assertEqual(Path(list_paths[0]).read_text(encoding="utf-8"), "first")
+        self.assertEqual(
+            Path(list_paths[1]).read_text(encoding="utf-8"),
+            '{\n  "a": 2\n}',
+        )
+        self.assertEqual(list_result.ui["text"], ["first", '{\n  "a": 2\n}'])
+        self.assertEqual(len(list_result.ui["file_path"]), 2)
+        self.assertEqual(len(list_result.ui["texts"]), 2)
 
         int_result = self._execute(20, format="json")
         self.assertEqual(
@@ -348,6 +359,54 @@ class SaveTextMetadataTests(unittest.TestCase):
             "[\n  1,\n  2\n]",
         )
 
+    def test_list_input_saves_one_file_per_item_with_auto_increment(self):
+        self._attach_hidden({"nodes": [], "links": []}, {})
+        result = self._execute(
+            ["one", "two", "three"],
+            auto_increment=True,
+            save_metadata=False,
+        )
+        paths = result.values[0].split("\n")
+        self.assertEqual(len(paths), 3)
+        self.assertEqual(
+            [Path(path).name for path in paths],
+            ["metadata_00001_.txt", "metadata_00002_.txt", "metadata_00003_.txt"],
+        )
+        self.assertEqual(
+            [Path(path).read_text(encoding="utf-8") for path in paths],
+            ["one", "two", "three"],
+        )
+        self.assertEqual(result.ui["text"], ["one", "two", "three"])
+        self.assertEqual(result.ui["file_path"], paths)
+        self.assertEqual(len(result.ui["texts"]), 3)
+
+    def test_empty_list_is_noop_and_clears_preview(self):
+        result = self._execute([])
+        self.assertEqual(result.values[0], "")
+        self.assertEqual(result.ui, {"text": [""], "output": [""]})
+        self.assertEqual(os.listdir(self.temp.name), [])
+
+    def test_none_wrapped_tuple_is_unconnected(self):
+        result = self._execute((None,))
+        self.assertEqual(result.values[0], "")
+        self.assertEqual(result.ui, {"text": [""], "output": [""]})
+
+    def test_wrapped_widget_inputs_are_unwrapped(self):
+        self._attach_hidden({"nodes": [], "links": []}, {})
+        result = asyncio.run(
+            self.save_text_module.SaveText.execute(
+                text=["wrapped"],
+                filename=["wrapped"],
+                format=["txt"],
+                auto_increment=[False],
+                save_output=[True],
+                save_metadata=[False],
+            )
+        )
+        path = Path(result.values[0])
+        self.assertEqual(path.name, "wrapped.txt")
+        self.assertEqual(path.read_text(encoding="utf-8"), "wrapped")
+
     def test_none_inside_containers_becomes_json_null(self):
         self._attach_hidden({"nodes": [], "links": []}, {})
 
@@ -356,11 +415,12 @@ class SaveTextMetadataTests(unittest.TestCase):
         self.assertEqual(json_text, '{\n  "a": null\n}')
 
         txt_result = self._execute(
-            [None, {"b": None}], format="txt", save_metadata=False
+            {"items": [None, {"b": None}]}, format="txt", save_metadata=False
         )
         txt_text = Path(txt_result.values[0]).read_text(encoding="utf-8")
         self.assertEqual(
-            txt_text, '[\n  null,\n  {\n    "b": null\n  }\n]'
+            txt_text,
+            '{\n  "items": [\n    null,\n    {\n      "b": null\n    }\n  ]\n}',
         )
 
     def test_top_level_none_still_means_unconnected(self):

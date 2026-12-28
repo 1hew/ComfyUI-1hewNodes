@@ -471,17 +471,17 @@ class ImageCropSquare(io.ComfyNode):
                     return (int(r), int(g), int(b))
             except Exception:
                 pass
-        # 十六进制 #RGB/#RRGGBB
-        if lower.startswith("#") and len(lower) in (4, 7):
+        # 十六进制 #RGB/#RRGGBB 或省略 # 的 RGB/RRGGBB
+        hex_text = lower[1:] if lower.startswith("#") else lower
+        if len(hex_text) in (3, 6):
             try:
-                hex_str = lower[1:]
-                if len(hex_str) == 3:
-                    hex_str = "".join(ch * 2 for ch in hex_str)
-                r = int(hex_str[0:2], 16)
-                g = int(hex_str[2:4], 16)
-                b = int(hex_str[4:6], 16)
+                if len(hex_text) == 3:
+                    hex_text = "".join(ch * 2 for ch in hex_text)
+                r = int(hex_text[0:2], 16)
+                g = int(hex_text[2:4], 16)
+                b = int(hex_text[4:6], 16)
                 return (r, g, b)
-            except Exception:
+            except ValueError:
                 pass
         # 颜色名称
         try:

@@ -32,6 +32,8 @@
 - Consistent settings: applies skip, FPS resampling, format constraint, and frame limit.
 - Alpha-aware decode: prefers RGBA when the source stream indicates alpha support.
 - Folder workflows: stable sorting plus indexing enables dataset-style access to clips.
+- Preview info line: same as `Load Video`, the line below the preview shows `minutes:seconds:frames current time / duration · fps · width × height`.
+- Frame stepping: same as `Load Video`, click the preview picture to focus it and press `d` / `f` to step to the previous / next frame.
 
 ## Typical Usage
 

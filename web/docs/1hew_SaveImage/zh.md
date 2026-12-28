@@ -6,9 +6,9 @@
 
 | 参数名称 | 入端选择 | 数据类型 | 默认值 | 取值范围 | 描述 |
 | -------- | -------- | -------- | ------ | -------- | ---- |
-| `image` | 可选 | IMAGE | - | - | 要保存的图像批次；输入为空时节点输出空结果。 |
+| `image` | 可选 | IMAGE | - | - | 要保存的图像批次或 IMAGE 列表（列表逐项保存）；输入为空（未连接或空列表）时节点输出空结果并清空预览。 |
 | `filename` | - | STRING | `image/ComfyUI` | - | 保存文件前缀或绝对路径，支持日期占位符（如 `%date:yyyy-MM-dd%`）。 |
-| `auto_increment` | - | BOOLEAN | `true` | - | 为 true 时使用自动编号规则；为 false 时固定文件名并覆盖。 |
+| `auto_increment` | - | BOOLEAN | `true` | - | 为 true 时使用自动编号规则；为 false 时固定文件名并覆盖（IMAGE 列表第 2 项起追加 `_001`、`_002` 后缀）。 |
 | `save_output` | - | BOOLEAN | `true` | - | 开启时保存到输出目录；未开启时仅返回路径不写入磁盘。 |
 | `save_metadata` | - | BOOLEAN | `true` | - | 开启时写入 prompt 与 workflow 相关元数据。 |
 
@@ -20,6 +20,7 @@
 
 ## 功能说明
 
+- 列表输入：`image` 端口整包接收单个 IMAGE 批次或 IMAGE 列表；空列表直接空输出（不写文件并清空旧预览），列表逐项保存并一次返回全部预览与多行 `file_path`，不再因空列表触发 `IndexError`。
 - 输出位置控制：通过 `save_output` 选择输出目录或临时目录。
 - 元数据控制：通过 `save_metadata` 控制 `prompt` 与 `extra_pnginfo` 写入。
 - 命名一致性：依托 ComfyUI 的路径分配逻辑生成唯一文件名。

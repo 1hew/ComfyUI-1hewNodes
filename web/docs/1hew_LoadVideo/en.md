@@ -30,6 +30,8 @@
 - Frame settings: start/end skip, FPS resampling, format constraint, then frame limit.
 - Alpha-aware decoding: prefers RGBA when the source stream indicates alpha support.
 - Audio passthrough: decodes an audio stream when present and returns it as part of the video object.
+- Preview info line: the line below the preview shows `minutes:seconds:frames current time / duration · fps · width × height` (matching `Save Video`; falls back to `MM:SS.mmm` without fps when fps is unavailable) and updates live during playback; upload status (`uploading...` / `upload failed`) is shown in the same slot. The preview still plays only the single video selected by `video_index`.
+- Frame stepping: click the preview picture to focus it, then press `d` for the previous frame and `f` for the next frame (same as `Save Video`); stepping pauses playback and clamps at the first/last frame, and clicking the picture again resumes playback.
 
 ## Typical Usage
 

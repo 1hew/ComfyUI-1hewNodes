@@ -70,13 +70,23 @@ def _load_node(directory):
     folders = types.ModuleType("folder_paths")
     folders.get_output_directory = lambda: directory
     folders.get_temp_directory = lambda: directory
-    folders.get_save_image_path = lambda prefix, *args, **kwargs: (
-        directory,
-        os.path.basename(prefix) or "ComfyUI",
-        1,
-        "",
-        prefix,
-    )
+
+    def _get_save_image_path(prefix, output_dir, *args, **kwargs):
+        subfolder = os.path.dirname(os.path.normpath(prefix))
+        filename = os.path.basename(os.path.normpath(prefix)) or "ComfyUI"
+        full_folder = os.path.join(output_dir, subfolder)
+        os.makedirs(full_folder, exist_ok=True)
+        counter = 1
+        for entry in os.listdir(full_folder):
+            stem = os.path.splitext(entry)[0]
+            if not stem.startswith(filename + "_"):
+                continue
+            digits = stem[len(filename) + 1 :].split("_")[0]
+            if digits.isdigit():
+                counter = max(counter, int(digits) + 1)
+        return full_folder, filename, counter, subfolder, prefix
+
+    folders.get_save_image_path = _get_save_image_path
 
     cli = types.ModuleType("comfy.cli_args")
     # Skips the hidden prompt/extra_pnginfo access, which the stub class lacks.
@@ -436,3 +446,81 @@ def test_alpha_probe_accepts_a_stream(tmp_path):
 
     assert asyncio.run(module.SaveVideo.check_has_alpha(stream)) is False
     assert stream.tell() == 0
+
+
+def test_video_list_is_saved_in_one_call(tmp_path):
+    _write_video(tmp_path / "a.webm", "libvpx", "webm")
+    _write_video(tmp_path / "b.webm", "libvpx", "webm")
+    module = _load_node(str(tmp_path))
+    videos = [_FileVideo(tmp_path / "a.webm"), _FileVideo(tmp_path / "b.webm")]
+
+    result = asyncio.run(
+        module.SaveVideo.execute(
+            video=videos,
+            filename="video/batch",
+            auto_increment=True,
+            save_output=True,
+            save_metadata=False,
+        )
+    )
+
+    paths = result.values[0].split("\n")
+    assert [Path(path).name for path in paths] == [
+        "batch_00001_.webm",
+        "batch_00002_.webm",
+    ]
+    assert [entry["path"] for entry in result.ui["video"]] == paths
+    assert all(os.path.isfile(path) for path in paths)
+
+
+def test_empty_video_list_is_a_noop_with_empty_preview(tmp_path):
+    module = _load_node(str(tmp_path))
+    result = asyncio.run(module.SaveVideo.execute(video=[]))
+    assert result.values == ()
+    assert result.ui == {"video": []}
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_none_wrapped_video_input_is_a_noop(tmp_path):
+    module = _load_node(str(tmp_path))
+    result = asyncio.run(module.SaveVideo.execute(video=(None,)))
+    assert result.values == ()
+    assert result.ui == {"video": []}
+
+
+def test_wrapped_widget_inputs_are_unwrapped(tmp_path):
+    _write_video(tmp_path / "a.webm", "libvpx", "webm")
+    module = _load_node(str(tmp_path))
+    result = asyncio.run(
+        module.SaveVideo.execute(
+            video=[_FileVideo(tmp_path / "a.webm")],
+            filename=["wrapped"],
+            auto_increment=[True],
+            save_output=[True],
+            save_metadata=[False],
+        )
+    )
+    path = Path(result.values[0])
+    assert path.name == "wrapped_00001_.webm"
+    assert path.is_file()
+
+
+def test_video_list_without_auto_increment_uses_suffixes(tmp_path):
+    _write_video(tmp_path / "a.webm", "libvpx", "webm")
+    _write_video(tmp_path / "b.webm", "libvpx", "webm")
+    module = _load_node(str(tmp_path))
+    videos = [_FileVideo(tmp_path / "a.webm"), _FileVideo(tmp_path / "b.webm")]
+
+    result = asyncio.run(
+        module.SaveVideo.execute(
+            video=videos,
+            filename="video/fixed",
+            auto_increment=False,
+            save_output=True,
+            save_metadata=False,
+        )
+    )
+
+    paths = result.values[0].split("\n")
+    assert [Path(path).name for path in paths] == ["fixed.webm", "fixed_001.webm"]
+    assert all(os.path.isfile(path) for path in paths)

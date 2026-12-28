@@ -1,26 +1,26 @@
 # Video to URL - Convert video to URL
 
-**Node Purpose:** `Video to URL` uploads a ComfyUI `VIDEO` object to `kefan.cn` and returns a public URL string that can be passed to downstream nodes or external APIs.
+**Node Purpose:** `Video to URL` uploads a ComfyUI `VIDEO` object (a single video or a video list) to `kefan.cn` and returns a list of public URLs that can be passed to downstream nodes or external APIs.
 
 ## Inputs
 
 | Name | Port | Type | Default | Range | Description |
 | ---- | ---- | ---- | ------- | ----- | ----------- |
-| `video` | - | VIDEO | - | - | Input video; optional, output is an empty string when not connected |
-| `timeout` | - | INT | 30 | 5-300 | Upload timeout in seconds |
+| `video` | - | VIDEO/LIST | - | - | Input video or video list; optional. Unconnected returns `[""]`, an empty list returns `[]`. |
+| `timeout` | - | INT | 30 | 5-300 | Per-upload timeout in seconds. |
 
 ## Outputs
 
 | Name | Type | Description |
 |------|------|-------------|
-| `url` | STRING | Public URL of the uploaded video; empty string when no video is connected |
+| `url` | STRING_LIST | Public URLs in input order; `[""]` when no video is connected. |
 
 ## Features
 
-- Uploads the video to `kefan.cn` and returns the resulting public URL.
+- Uploads videos to `kefan.cn` and returns their public URLs; list inputs are uploaded one by one in order.
 - Reuses upload cache: repeated uploads of the same video content reuse the cached URL mapping when available.
-- Optional input: when `video` is not connected, the node returns an empty string instead of raising an error.
-- Raises an error when the upload fails (for example, due to network issues or service unavailability).
+- Optional input: returns `[""]` when `video` is not connected and `[]` for an empty list, without raising an error.
+- Raises an error when an upload fails (for example, due to network issues or service unavailability).
 
 ## Typical Usage
 

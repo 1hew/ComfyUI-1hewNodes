@@ -23,7 +23,7 @@
 - Standard plotting: converts batch frames to PIL, arranges per `layout`, and returns a single composed image.
 - Video collection: accepts a Python list of batches and builds per-frame collages across groups, preserving device and dtype.
 - Size normalization: bilinear resize to the minimal common size across images for clean alignment.
-- Color parsing: supports gray (`0.0–1.0`), HEX (`#RRGGBB`), and `R,G,B` integer tuples.
+- Color parsing: supports gray (`0.0–1.0`), HEX (`#RRGGBB` / `RRGGBB`, including `#RGB` / `RGB` shorthand), and `R,G,B` integer tuples.
 - Alpha rule: if any input frame contains alpha, the canvas is created in RGBA and transparency is preserved.
 - Background rule: `background_color` controls both the canvas and the spacing regions.
 - Transparency rule: RGBA output uses a transparent background only when `background_color` is empty or explicitly set to values like `transparent` / `none`.

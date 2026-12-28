@@ -22,6 +22,7 @@ from ...utils._file_ops import (
     sanitize_filename_prefix,
     split_prefix_to_dir_and_stem,
 )
+from ...utils._list_inputs import first_input, list_input_items
 
 _PATH_LOCK: Optional[asyncio.Lock] = None
 
@@ -226,11 +227,14 @@ class SaveAudio(io.ComfyNode):
             node_id="1hew_SaveAudio",
             display_name="Save Audio",
             category="1hewNodes/io",
+            # 列表输入（如 Load Zip 的 audio 输出）必须整包接收：否则空列表会让
+            # ComfyUI 逐项映射取 v[-1] 抛 IndexError，中止整条 prompt。
+            is_input_list=True,
             inputs=[
                 io.Audio.Input(
                     "audio",
                     optional=True,
-                    tooltip="要保存的音频；为空时节点直接通过，不写任何文件。",
+                    tooltip="要保存的音频；接列表输出（如 Load Zip）时逐项保存；为空或空列表时直接通过，不写任何文件。",
                 ),
                 io.String.Input(
                     "filename",
@@ -276,17 +280,29 @@ class SaveAudio(io.ComfyNode):
         save_output: bool = True,
         save_metadata: bool = True,
     ) -> io.NodeOutput:
-        if audio is None:
+        audios = list_input_items(audio)
+        if not audios:
             return cls._empty_output()
 
-        waveform, sample_rate = cls._read_audio(audio)
-        if waveform is None or int(waveform.shape[0]) <= 0:
-            return cls._empty_output()
-
-        fmt = str(format or DEFAULT_FORMAT).lower()
+        filename_value = first_input(filename, "")
+        filename = "" if filename_value is None else str(filename_value)
+        format_value = first_input(format, DEFAULT_FORMAT)
+        fmt = str(format_value or DEFAULT_FORMAT).lower()
         if fmt not in _FORMAT_SPECS:
             fmt = DEFAULT_FORMAT
+        auto_increment = bool(first_input(auto_increment, True))
+        save_output = bool(first_input(save_output, True))
+        save_metadata = bool(first_input(save_metadata, True))
         _muxer, _codec, extension = _FORMAT_SPECS[fmt]
+
+        entries: list[tuple[torch.Tensor, int]] = []
+        for item in audios:
+            waveform, sample_rate = cls._read_audio(item)
+            if waveform is None or int(waveform.shape[0]) <= 0:
+                continue
+            entries.append((waveform, sample_rate))
+        if not entries:
+            return cls._empty_output()
 
         base_dir = (
             folder_paths.get_output_directory()
@@ -315,37 +331,40 @@ class SaveAudio(io.ComfyNode):
                 base_dir, raw_prefix, safe_prefix, bool(auto_increment), extension
             )
 
-            for batch_index in range(int(waveform.shape[0])):
-                if auto_increment:
-                    output_name = f"{stem}_{counter:05}_.{extension}"
-                    counter += 1
-                elif batch_index == 0:
-                    output_name = f"{stem}.{extension}"
-                else:
-                    output_name = f"{stem}_{batch_index:03d}.{extension}"
+            file_index = 0
+            for waveform, sample_rate in entries:
+                for batch_index in range(int(waveform.shape[0])):
+                    if auto_increment:
+                        output_name = f"{stem}_{counter:05}_.{extension}"
+                        counter += 1
+                    elif file_index == 0:
+                        output_name = f"{stem}.{extension}"
+                    else:
+                        output_name = f"{stem}_{file_index:03d}.{extension}"
+                    file_index += 1
 
-                output_path = os.path.join(directory, output_name)
-                try:
-                    _encode_audio_file(
-                        output_path, waveform[batch_index], sample_rate, fmt, metadata
-                    )
-                except Exception as exc:
-                    _remove_quietly(output_path)
-                    raise RuntimeError(
-                        f"Save Audio failed to encode {output_name}: {exc}"
-                    ) from exc
+                    output_path = os.path.join(directory, output_name)
+                    try:
+                        _encode_audio_file(
+                            output_path, waveform[batch_index], sample_rate, fmt, metadata
+                        )
+                    except Exception as exc:
+                        _remove_quietly(output_path)
+                        raise RuntimeError(
+                            f"Save Audio failed to encode {output_name}: {exc}"
+                        ) from exc
 
-                file_paths.append(os.path.abspath(output_path))
-                if subfolder is not None:
-                    previews.append(
-                        ui.SavedResult(output_name, subfolder, folder_type)
-                    )
+                    file_paths.append(os.path.abspath(output_path))
+                    if subfolder is not None:
+                        previews.append(
+                            ui.SavedResult(output_name, subfolder, folder_type)
+                        )
 
         preview_ui = None
         if previews and hasattr(ui, "SavedAudios"):
             preview_ui = ui.SavedAudios(previews)
         elif hasattr(ui, "PreviewAudio"):
-            preview_ui = ui.PreviewAudio(audio)
+            preview_ui = ui.PreviewAudio(audios[0])
 
         return io.NodeOutput("\n".join(file_paths), ui=preview_ui)
 

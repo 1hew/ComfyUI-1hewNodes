@@ -24,6 +24,7 @@ from ...utils._file_ops import (
     sanitize_filename_prefix,
     split_prefix_to_dir_and_stem,
 )
+from ...utils._list_inputs import first_input
 
 _PATH_LOCK: Optional[asyncio.Lock] = None
 
@@ -202,6 +203,9 @@ class SaveZip(io.ComfyNode):
             node_id="1hew_SaveZip",
             display_name="Save Zip",
             category="1hewNodes/io",
+            # source_path 若接列表输出（如 Get File Count 的 file_path 列表）必须整包
+            # 接收：否则空列表会让 ComfyUI 逐项映射取 v[-1] 抛 IndexError。
+            is_input_list=True,
             inputs=[
                 io.String.Input(
                     "source_path",
@@ -209,7 +213,8 @@ class SaveZip(io.ComfyNode):
                     tooltip=(
                         "要打包的文件或目录，每行一个；相对路径按 ComfyUI output "
                         "目录解析，也接受 output 目录内的绝对路径。可直接连接 "
-                        "Save Image/Video/SVG/Text 的 file_path 输出。"
+                        "Save Image/Video/SVG/Text 的 file_path 输出；接列表输出时"
+                        "各项合并为一个 zip。"
                     ),
                 ),
                 io.String.Input(
@@ -241,6 +246,20 @@ class SaveZip(io.ComfyNode):
             is_output_node=True,
         )
 
+    @staticmethod
+    def _source_path_text(source_path) -> str:
+        """把 is_input_list 下的 source_path（字符串或字符串列表）归一化为多行文本。"""
+        if source_path is None:
+            return ""
+        if isinstance(source_path, (list, tuple)):
+            lines: list[str] = []
+            for item in source_path:
+                text = SaveZip._source_path_text(item)
+                if text:
+                    lines.append(text)
+            return "\n".join(lines)
+        return str(source_path)
+
     @classmethod
     async def execute(
         cls,
@@ -249,9 +268,15 @@ class SaveZip(io.ComfyNode):
         auto_increment: bool = True,
         compression_level: int = 6,
     ) -> io.NodeOutput:
+        source_path = cls._source_path_text(source_path)
+        filename_value = first_input(filename, "")
+        filename = "" if filename_value is None else str(filename_value)
+        auto_increment = bool(first_input(auto_increment, True))
+        compression_level = int(first_input(compression_level, 6))
+
         raw_sources = [
             line.strip()
-            for line in str(source_path or "").splitlines()
+            for line in source_path.splitlines()
             if line.strip()
         ]
         if not raw_sources:

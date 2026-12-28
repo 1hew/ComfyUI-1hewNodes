@@ -2,6 +2,16 @@ import { app } from "../../../scripts/app.js";
 import { api } from "../../../scripts/api.js";
 import { addPreviewMenuOptions, applyPreviewHiddenState } from "./core/preview_menu.js";
 import { chainOnRemoved } from "./core/runtime.js";
+import {
+    applyFrameStep,
+    applyTimingInfo,
+    finalizeTimingInfo,
+    getVideoFrameStepDelta,
+    installVideoTimingStyles,
+    isEditableEventTarget,
+    normalizeTimingInfo,
+    updateTimeDisplay,
+} from "./core/video_timing.js";
 
 const SAVE_VIDEO_NODE = "1hew_SaveVideo";
 const SAVE_VIDEO_BY_IMAGE_NODE = "1hew_SaveVideoByImage";
@@ -17,9 +27,6 @@ const GALLERY_VIEW_SINGLE = "single";
 const GALLERY_STYLE_ID = "comfy-1hew-save-video-gallery-style";
 const GALLERY_FALLBACK_ASPECT = 16 / 9;
 let galleryStylesInstalled = false;
-
-const managedVideos = new Set();
-let resumeHooksInstalled = false;
 
 function basename(path) {
     if (!path) return "";
@@ -80,140 +87,14 @@ function entryDimsText(entry) {
     return "";
 }
 
-function normalizeTimingInfo(entry) {
-    const meta = entry?.metadata || {};
-    const width = Number(meta.width || entry?.width || 0);
-    const height = Number(meta.height || entry?.height || 0);
-    const fps = Number(meta.fps || entry?.fps || 0);
-    let frameCount = Number(meta.frame_count || entry?.frame_count || 0);
-    let duration = Number(meta.duration || entry?.duration || 0);
-    if (frameCount <= 0 && fps > 0 && duration > 0) {
-        frameCount = Math.max(1, Math.round(duration * fps));
-    }
-    if (duration <= 0 && frameCount > 0 && fps > 0) {
-        duration = frameCount / fps;
-    }
-    if (!(fps > 0) && frameCount > 0 && duration > 0) {
-        fps = frameCount / duration;
-    }
-    return { width, height, fps, frameCount, duration };
-}
-
-function finalizeTimingInfo(state) {
-    const info = state.timingInfo || (state.timingInfo = normalizeTimingInfo(state.entry));
-    const videoEl = state.videoEl;
-    if (
-        !(info.duration > 0)
-        && Number.isFinite(videoEl?.duration)
-        && videoEl.duration > 0
-    ) {
-        info.duration = videoEl.duration;
-    }
-    if (info.frameCount <= 0 && info.fps > 0 && info.duration > 0) {
-        info.frameCount = Math.max(1, Math.round(info.duration * info.fps));
-    }
-    if (info.duration <= 0 && info.frameCount > 0 && info.fps > 0) {
-        info.duration = info.frameCount / info.fps;
-    }
-    if (!(info.fps > 0) && info.frameCount > 0 && info.duration > 0) {
-        info.fps = info.frameCount / info.duration;
-    }
-    return info;
-}
-
-function formatTimecode(seconds) {
-    const value = Number(seconds);
-    if (!Number.isFinite(value) || value < 0) {
-        return "00:00:00.000";
-    }
-    const totalMs = Math.round(value * 1000);
-    const ms = totalMs % 1000;
-    const totalSeconds = Math.floor(totalMs / 1000);
-    const secs = totalSeconds % 60;
-    const totalMinutes = Math.floor(totalSeconds / 60);
-    const mins = totalMinutes % 60;
-    const hours = Math.floor(totalMinutes / 60);
-    const tail = `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}.${String(ms).padStart(3, "0")}`;
-    return hours > 0 ? `${String(hours).padStart(2, "0")}:${tail}` : tail;
-}
-
-function getCurrentFrameIndex(videoEl, fps, frameCount) {
-    if (!(fps > 0) || !(frameCount > 0)) {
-        return 0;
-    }
-    const t = Number(videoEl?.currentTime);
-    if (!Number.isFinite(t) || t <= 0) {
-        return 0;
-    }
-    const index = Math.floor(t * fps + 1e-3);
-    return Math.max(0, Math.min(frameCount - 1, index));
-}
-
-function updateCardTime(state, forcedFrameIndex = null) {
-    const timeEl = state?.timeEl;
-    if (!timeEl) {
-        return;
-    }
-    const videoEl = state.videoEl;
-    const info = finalizeTimingInfo(state);
-    const fps = Number(info.fps) || 0;
-    const frameCount = Number(info.frameCount) || 0;
-    let duration = Number(info.duration) || 0;
-    if (
-        !(duration > 0)
-        && Number.isFinite(videoEl?.duration)
-        && videoEl.duration > 0
-    ) {
-        duration = videoEl.duration;
-    }
-    let frameIndex = Number.isInteger(forcedFrameIndex)
-        ? forcedFrameIndex
-        : (fps > 0 && frameCount > 0
-            ? getCurrentFrameIndex(videoEl, fps, frameCount)
-            : 0);
-    if (frameCount > 0) {
-        frameIndex = Math.max(0, Math.min(frameCount - 1, frameIndex));
-    }
-    let currentTime = Number(videoEl?.currentTime) || 0;
-    if (fps > 0 && frameCount > 0) {
-        currentTime = frameIndex / fps;
-    }
-    if (!(duration > 0)) {
-        duration = currentTime;
-    }
-    if (
-        !(duration > 0)
-        && !(fps > 0 && frameCount > 0)
-        && !(videoEl.readyState >= 1)
-    ) {
-        timeEl.textContent = "";
-        return;
-    }
-    let text = `${formatTimecode(currentTime)} / ${formatTimecode(duration)}`;
-    if (fps > 0 && frameCount > 0) {
-        text += ` · 帧 ${frameIndex + 1}/${frameCount}`;
-    }
-    timeEl.textContent = text;
-    timeEl.title = fps > 0
-        ? `${fps} fps · D 上一帧 / F 下一帧`
-        : "D 上一帧 / F 下一帧";
-}
-
 function applyTimingInfoToState(state, data) {
     if (!state || !data) {
         return;
     }
-    const info = state.timingInfo || (state.timingInfo = normalizeTimingInfo(state.entry));
-    const width = Number(data.width) || 0;
-    const height = Number(data.height) || 0;
-    const fps = Number(data.fps) || 0;
-    const frameCount = Number(data.frame_count) || 0;
-    const duration = Number(data.duration) || 0;
-    if (width > 0) info.width = width;
-    if (height > 0) info.height = height;
-    if (fps > 0) info.fps = fps;
-    if (frameCount > 0) info.frameCount = frameCount;
-    if (duration > 0) info.duration = duration;
+    const info = applyTimingInfo(state, data);
+    if (!info) {
+        return;
+    }
     if (info.width > 0 && info.height > 0) {
         state.entryDimsText = `${info.width} × ${info.height}`;
         if (!(state.videoEl?.videoWidth > 0)) {
@@ -299,37 +180,8 @@ function getActiveVideoState(node) {
     return states[node._comfy1hewVideoActiveIndex] || null;
 }
 
-function applyFrameStep(state, delta) {
-    if (!state) {
-        return;
-    }
-    const videoEl = state.videoEl;
-    const info = finalizeTimingInfo(state);
-    const fps = Number(info.fps) || 0;
-    const frameCount = Number(info.frameCount) || 0;
-    if (!(fps > 0) || !(frameCount > 0) || !(videoEl.readyState >= 1)) {
-        return;
-    }
-    videoEl.dataset.comfy1hewUserPaused = "1";
-    try {
-        videoEl.pause();
-    } catch {}
-    const currentFrame = getCurrentFrameIndex(videoEl, fps, frameCount);
-    const targetFrame = Math.max(
-        0,
-        Math.min(frameCount - 1, currentFrame + delta),
-    );
-    const duration = Number.isFinite(videoEl.duration) && videoEl.duration > 0
-        ? videoEl.duration
-        : info.duration;
-    let targetTime = (targetFrame + 0.5) / fps;
-    if (duration > 0) {
-        targetTime = Math.min(targetTime, Math.max(0, duration - 0.0005));
-    }
-    try {
-        videoEl.currentTime = targetTime;
-    } catch {}
-    updateCardTime(state, targetFrame);
+function updateCardTime(state, forcedFrameIndex = null) {
+    updateTimeDisplay(state, forcedFrameIndex);
 }
 
 function stepVideoFrame(node, delta) {
@@ -459,6 +311,7 @@ function installGalleryStyles() {
         return;
     }
     galleryStylesInstalled = true;
+    installVideoTimingStyles();
     const style = document.createElement("style");
     style.id = GALLERY_STYLE_ID;
     style.textContent = `
@@ -573,7 +426,7 @@ function installGalleryStyles() {
     flex: 0 0 auto;
     width: 100%;
     height: auto;
-    max-height: calc(100% - 40px);
+    max-height: calc(100% - 24px);
     object-fit: contain;
 }
 .comfy-1hew-save-video-gallery-inner[data-view="grid"] .comfy-1hew-save-video {
@@ -670,62 +523,14 @@ function installGalleryStyles() {
 .comfy-1hew-save-video-card.is-error .comfy-1hew-save-video-play {
     display: none;
 }
-.comfy-1hew-save-video-info {
-    display: flex;
-    flex: 0 0 40px;
-    flex-direction: column;
-    align-items: center;
-    justify-content: flex-start;
-    width: 100%;
-    height: 40px;
-    min-width: 0;
-    padding-top: 4px;
-    overflow: hidden;
-    background: transparent;
-}
 .comfy-1hew-save-video-gallery-inner[data-view="grid"] .comfy-1hew-save-video-info {
-    display: none;
-}
-.comfy-1hew-video-dimension {
-    flex: 0 0 20px;
-    width: 100%;
-    height: 20px;
-    padding: 0 6px;
-    overflow: hidden;
-    background: transparent;
-    color: #aaa;
-    font: 12px/20px sans-serif;
-    text-align: center;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.comfy-1hew-save-video-info .comfy-1hew-video-dimension {
-    flex: 0 0 18px;
-    height: 18px;
-    font: 12px/18px sans-serif;
-}
-.comfy-1hew-save-video-gallery-inner[data-view="grid"] .comfy-1hew-video-dimension {
-    display: none;
-}
-.comfy-1hew-video-time {
-    flex: 0 0 18px;
-    width: 100%;
-    height: 18px;
-    padding: 0 4px;
-    overflow: hidden;
-    background: transparent;
-    color: #999;
-    font: 10px/18px sans-serif;
-    font-variant-numeric: tabular-nums;
-    text-align: center;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-}
-.comfy-1hew-save-video-gallery-inner[data-view="grid"] .comfy-1hew-video-time {
     display: none;
 }
 .comfy-1hew-save-video-card.is-error:not(.has-poster) .comfy-1hew-video-time {
     display: none;
+}
+.comfy-1hew-save-video-card.is-error:not(.has-poster) .comfy-1hew-video-dimension::before {
+    content: none;
 }
 .comfy-1hew-save-video-close,
 .comfy-1hew-save-video-counter {
@@ -756,7 +561,7 @@ function installGalleryStyles() {
 }
 .comfy-1hew-save-video-counter {
     right: 10px;
-    bottom: 50px;
+    bottom: 34px;
 }
 .comfy-1hew-save-video-close:hover,
 .comfy-1hew-save-video-counter:hover {
@@ -973,19 +778,11 @@ function ensureVideoGallery(node) {
             return;
         }
         const target = event.target;
-        if (
-            target instanceof HTMLInputElement
-            || target instanceof HTMLTextAreaElement
-            || target instanceof HTMLSelectElement
-            || target.isContentEditable
-        ) {
+        if (isEditableEventTarget(target)) {
             return;
         }
-        const key = String(event.key || "").toLowerCase();
-        const code = String(event.code || "");
-        const isPrevFrame = key === "d" || code === "KeyD";
-        const isNextFrame = key === "f" || code === "KeyF";
-        if (isPrevFrame || isNextFrame) {
+        const frameDelta = getVideoFrameStepDelta(event);
+        if (frameDelta !== 0) {
             if (event.ctrlKey || event.metaKey || event.altKey) {
                 return;
             }
@@ -994,7 +791,7 @@ function ensureVideoGallery(node) {
             }
             event.preventDefault();
             event.stopPropagation();
-            stepVideoFrame(node, isNextFrame ? 1 : -1);
+            stepVideoFrame(node, frameDelta);
             return;
         }
         if (target instanceof HTMLVideoElement) {
@@ -1081,6 +878,7 @@ function disposeVideoElement(videoEl) {
 }
 
 function clearVideoGallery(node) {
+    cancelGalleryAutoFocus(node);
     const inner = node?._comfy1hewVideoGalleryInner;
     if (inner) {
         for (const videoEl of Array.from(inner.querySelectorAll("video"))) {
@@ -1132,9 +930,13 @@ function updateCardLabels(state, dimsText = "") {
         state.badge.textContent = fraction;
     }
     if (state.label) {
-        state.label.textContent = state.failed
+        const dims = state.failed
             ? (state.entryDimsText || "加载失败")
             : (dimsText || state.entryDimsText || "");
+        state.label.textContent = dims;
+        if (state.infoEl) {
+            state.infoEl.classList.toggle("no-dims", !dims);
+        }
     }
 }
 
@@ -1176,7 +978,7 @@ function createGalleryCard(node, entry, index, count) {
     const media = document.createElement("div");
     media.className = "comfy-1hew-save-video-media";
     const info = document.createElement("div");
-    info.className = "comfy-1hew-save-video-info";
+    info.className = "comfy-1hew-save-video-info comfy-1hew-video-info";
 
     const badge = document.createElement("div");
     badge.className = "comfy-1hew-save-video-index";
@@ -1200,8 +1002,8 @@ function createGalleryCard(node, entry, index, count) {
     label.className = "comfy-1hew-video-dimension";
     const timeEl = document.createElement("div");
     timeEl.className = "comfy-1hew-video-time";
-    timeEl.setAttribute("aria-label", "Current time / duration and frame");
-    info.append(label, timeEl);
+    timeEl.setAttribute("aria-label", "Current time / duration in minutes:seconds:frames and fps");
+    info.append(timeEl, label);
     media.append(videoEl, info);
 
     const state = {
@@ -1210,6 +1012,7 @@ function createGalleryCard(node, entry, index, count) {
         badge,
         label,
         timeEl,
+        infoEl: info,
         errorEl,
         index,
         count,
@@ -1518,10 +1321,24 @@ function setGalleryView(node, mode, index, { resetInactive = false } = {}) {
     app.graph?.setDirtyCanvas?.(true, true);
 }
 
+const GALLERY_AUTO_FOCUS_MAX_MS = 2000;
+
+function cancelGalleryAutoFocus(node) {
+    const cancel = node?._comfy1hewVideoAutoFocusCancel;
+    if (typeof cancel === "function") {
+        try {
+            cancel();
+        } catch {}
+    }
+    if (node) {
+        node._comfy1hewVideoAutoFocusCancel = null;
+    }
+}
+
 function focusGalleryIfIdle(node) {
     const root = node?._comfy1hewVideoGalleryRoot;
-    if (!root || typeof root.focus !== "function") {
-        return;
+    if (!root || typeof root.focus !== "function" || !root.isConnected) {
+        return false;
     }
     const active = document.activeElement;
     if (active && active !== document.body && !root.contains(active)) {
@@ -1529,8 +1346,12 @@ function focusGalleryIfIdle(node) {
         const isCanvas = tag === "CANVAS"
             || active.id === "graph-canvas"
             || active.classList?.contains("litegraph");
-        if (!isCanvas) {
-            return;
+        // After clicking the toolbar Run button the button keeps focus, so
+        // treat it as idle too and move focus to the freshly saved preview.
+        const isQueueButton =
+            active.getAttribute?.("data-testid") === "queue-button";
+        if (!isCanvas && !isQueueButton) {
+            return false;
         }
     }
     try {
@@ -1540,6 +1361,94 @@ function focusGalleryIfIdle(node) {
             root.focus();
         } catch {}
     }
+    return document.activeElement === root || root.contains(document.activeElement);
+}
+
+// A single-video result opens directly in the single view, so focus the
+// gallery once the DOM widget is attached again (the frontend re-renders the
+// node right after execution, which can detach the gallery element even after
+// it was focused once) so `d` / `f` frame stepping works without an extra
+// click. Any click outside the preview or focus on another control cancels the
+// pending focus.
+function scheduleGalleryAutoFocus(node) {
+    cancelGalleryAutoFocus(node);
+    const root = node?._comfy1hewVideoGalleryRoot;
+    if (!root || typeof root.focus !== "function") {
+        return;
+    }
+    if (node._comfy1hewVideoViewMode !== GALLERY_VIEW_SINGLE) {
+        return;
+    }
+    let done = false;
+    let focusing = false;
+    let rafId = 0;
+    const cleanup = () => {
+        if (done) {
+            return;
+        }
+        done = true;
+        if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = 0;
+        }
+        window.removeEventListener("pointerdown", onOutsidePointer, true);
+        document.removeEventListener("focusin", onOutsideFocus, true);
+        if (node._comfy1hewVideoAutoFocusCancel === cleanup) {
+            node._comfy1hewVideoAutoFocusCancel = null;
+        }
+    };
+    const onOutsidePointer = (event) => {
+        if (!(event.target instanceof Node) || !root.contains(event.target)) {
+            cleanup();
+        }
+    };
+    const onOutsideFocus = (event) => {
+        if (focusing) {
+            return;
+        }
+        const target = event.target;
+        if (target instanceof Node && root.contains(target)) {
+            cleanup();
+            return;
+        }
+        if (target === document.body || target === document.documentElement) {
+            return;
+        }
+        cleanup();
+    };
+    window.addEventListener("pointerdown", onOutsidePointer, true);
+    document.addEventListener("focusin", onOutsideFocus, true);
+    node._comfy1hewVideoAutoFocusCancel = cleanup;
+    const deadline = performance.now() + GALLERY_AUTO_FOCUS_MAX_MS;
+    const attempt = () => {
+        if (done) {
+            return;
+        }
+        if (
+            node._comfy1hewVideoGalleryRoot !== root
+            || node._comfy1hewVideoViewMode !== GALLERY_VIEW_SINGLE
+        ) {
+            cleanup();
+            return;
+        }
+        if (root.isConnected && document.activeElement !== root) {
+            focusing = true;
+            try {
+                focusGalleryIfIdle(node);
+            } finally {
+                focusing = false;
+            }
+        }
+        if (performance.now() >= deadline) {
+            cleanup();
+            return;
+        }
+        rafId = requestAnimationFrame(() => {
+            rafId = 0;
+            attempt();
+        });
+    };
+    rafId = requestAnimationFrame(attempt);
 }
 
 function openSingleVideo(node, index) {
@@ -1602,6 +1511,14 @@ function setVideoGalleryEntries(node, entries, { force = false } = {}) {
     node._comfy1hewVideoPaths = list
         .map((entry) => (typeof entry.path === "string" ? entry.path : ""))
         .filter(Boolean);
+    node._comfy1hewVideoDownloadPaths = list
+        .map((entry) => {
+            if (typeof entry.download_path === "string" && entry.download_path) {
+                return entry.download_path;
+            }
+            return typeof entry.path === "string" ? entry.path : "";
+        })
+        .filter(Boolean);
     node._comfy1hewVideoGridAspect = 0;
 
     if (widget) {
@@ -1639,7 +1556,7 @@ function setVideoGalleryEntries(node, entries, { force = false } = {}) {
         { resetInactive: true },
     );
     if (count === 1 && node._comfy1hewVideoViewMode === GALLERY_VIEW_SINGLE) {
-        focusGalleryIfIdle(node);
+        scheduleGalleryAutoFocus(node);
     }
     applyPreviewHiddenState(node);
     syncGalleryWidth(node);
@@ -1647,38 +1564,6 @@ function setVideoGalleryEntries(node, entries, { force = false } = {}) {
     node.graph?.setDirtyCanvas?.(true, true);
     app.graph?.setDirtyCanvas?.(true, true);
     scheduleGalleryLayout(node);
-}
-
-function applyBuiltInVideoStyle(node) {
-    if (node.widgets) {
-        for (const w of node.widgets) {
-            if (w.element) {
-                let videoEls = [];
-                if (w.element.tagName === "VIDEO") {
-                    videoEls = [w.element];
-                } else {
-                    videoEls = Array.from(
-                        w.element.querySelectorAll("video")
-                    );
-                }
-
-                for (const videoEl of videoEls) {
-                    if (node?._comfy1hewOriginalVideoPath) {
-                        videoEl.dataset.comfy1hewOriginalVideoPath =
-                            node._comfy1hewOriginalVideoPath;
-                    } else {
-                        delete videoEl.dataset.comfy1hewOriginalVideoPath;
-                    }
-                    attachDimensionDisplay(videoEl);
-                    applyLoopedHoverAudioPreview(videoEl);
-                }
-
-                observeForVideos(w.element);
-            }
-        }
-    }
-
-    applyPreviewHiddenState(node);
 }
 
 app.registerExtension({
@@ -1690,7 +1575,6 @@ app.registerExtension({
         ) {
             return;
         }
-        const usesGallery = nodeData.name === SAVE_VIDEO_NODE;
 
         const onExecuted = nodeType.prototype.onExecuted;
         nodeType.prototype.onExecuted = function(message) {
@@ -1698,33 +1582,21 @@ app.registerExtension({
                 onExecuted.apply(this, arguments);
             }
 
-            if (usesGallery) {
-                const entries = extractVideoEntries(message)
-                    ?? legacyPreviewEntries(message);
-                if (entries !== null) {
-                    setVideoGalleryEntries(this, entries, { force: true });
-                    const firstPath = entries.find(
-                        (entry) => typeof entry.path === "string" && entry.path,
-                    )?.path;
-                    this._comfy1hewOriginalVideoPath =
-                        firstPath
-                        || (entries.length > 0 ? "" : extractOriginalPath(message));
-                }
-                return;
+            const entries = extractVideoEntries(message)
+                ?? legacyPreviewEntries(message);
+            if (entries !== null) {
+                setVideoGalleryEntries(this, entries, { force: true });
+                const firstEntry = entries.find(
+                    (entry) => typeof entry.path === "string" && entry.path,
+                );
+                this._comfy1hewOriginalVideoPath =
+                    firstEntry?.path
+                    || (entries.length > 0 ? "" : extractOriginalPath(message));
+                this._comfy1hewOriginalDownloadPath =
+                    firstEntry?.download_path
+                    || firstEntry?.path
+                    || (entries.length > 0 ? "" : extractOriginalPath(message));
             }
-
-            const originalPath = extractOriginalPath(message);
-            if (originalPath) {
-                this._comfy1hewOriginalVideoPath = originalPath;
-            }
-
-            // 尝试寻找视频元素并添加尺寸显示
-            const checkForVideo = () => applyBuiltInVideoStyle(this);
-
-            // 多次尝试以确保 DOM 已创建
-            setTimeout(checkForVideo, 100);
-            setTimeout(checkForVideo, 500);
-            setTimeout(checkForVideo, 1000);
         };
 
         const onConfigure = nodeType.prototype.onConfigure;
@@ -1732,18 +1604,14 @@ app.registerExtension({
             if (onConfigure) {
                 onConfigure.apply(this, arguments);
             }
-            if (usesGallery) {
-                ensureVideoGallery(this);
-                if (!this._comfy1hewVideoRemovedHook) {
-                    this._comfy1hewVideoRemovedHook = true;
-                    chainOnRemoved(this, () => disposeVideoGallery(this));
-                }
-                syncGalleryWidth(this);
-                applyPreviewHiddenState(this);
-                scheduleGalleryLayout(this);
-                return;
+            ensureVideoGallery(this);
+            if (!this._comfy1hewVideoRemovedHook) {
+                this._comfy1hewVideoRemovedHook = true;
+                chainOnRemoved(this, () => disposeVideoGallery(this));
             }
-            setTimeout(() => applyBuiltInVideoStyle(this), 100);
+            syncGalleryWidth(this);
+            applyPreviewHiddenState(this);
+            scheduleGalleryLayout(this);
         };
 
         const onNodeCreated = nodeType.prototype.onNodeCreated;
@@ -1751,25 +1619,19 @@ app.registerExtension({
             if (onNodeCreated) {
                 onNodeCreated.apply(this, arguments);
             }
-            if (usesGallery) {
-                ensureVideoGallery(this);
-                if (!this._comfy1hewVideoRemovedHook) {
-                    this._comfy1hewVideoRemovedHook = true;
-                    chainOnRemoved(this, () => disposeVideoGallery(this));
-                }
-                syncGalleryWidth(this);
-                return;
+            ensureVideoGallery(this);
+            if (!this._comfy1hewVideoRemovedHook) {
+                this._comfy1hewVideoRemovedHook = true;
+                chainOnRemoved(this, () => disposeVideoGallery(this));
             }
-            setTimeout(() => applyBuiltInVideoStyle(this), 100);
+            syncGalleryWidth(this);
         };
 
         const onResize = nodeType.prototype.onResize;
         nodeType.prototype.onResize = function() {
             const result = onResize?.apply(this, arguments);
-            if (usesGallery) {
-                syncGalleryWidth(this);
-                scheduleGalleryLayout(this);
-            }
+            syncGalleryWidth(this);
+            scheduleGalleryLayout(this);
             return result;
         };
 
@@ -1779,24 +1641,8 @@ app.registerExtension({
                 onDrawForeground.apply(this, arguments);
             }
             if (this.flags.collapsed) return;
-            if (usesGallery) {
-                ensureVideoGallery(this);
-                syncGalleryWidth(this);
-                return;
-            }
-
-            if (this.widgets) {
-                let needsApply = false;
-                for (const w of this.widgets) {
-                    if (w.element && w.element.dataset.comfy1hewVideoObserver !== "1") {
-                        needsApply = true;
-                        break;
-                    }
-                }
-                if (needsApply) {
-                    applyBuiltInVideoStyle(this);
-                }
-            }
+            ensureVideoGallery(this);
+            syncGalleryWidth(this);
         };
 
         const getExtraMenuOptions = nodeType.prototype.getExtraMenuOptions;
@@ -1839,10 +1685,18 @@ app.registerExtension({
                             const paths = Array.isArray(node?._comfy1hewVideoPaths)
                                 ? node._comfy1hewVideoPaths.filter(Boolean)
                                 : [];
+                            const downloadPaths = Array.isArray(node?._comfy1hewVideoDownloadPaths)
+                                ? node._comfy1hewVideoDownloadPaths.filter(Boolean)
+                                : [];
                             const originalPath = node?._comfy1hewOriginalVideoPath;
+                            const originalDownloadPath =
+                                node?._comfy1hewOriginalDownloadPath || originalPath;
                             const nodeVideos = getVideoEls(node);
                             if (paths.length > 1) {
-                                for (const path of paths) {
+                                const multiPaths = downloadPaths.length === paths.length
+                                    ? downloadPaths
+                                    : paths;
+                                for (const path of multiPaths) {
                                     const url = `/1hew/download_video_by_path?path=${encodeURIComponent(path)}&t=${Date.now()}`;
                                     const a = document.createElement("a");
                                     a.href = url;
@@ -1853,11 +1707,11 @@ app.registerExtension({
                                 }
                                 continue;
                             }
-                            const url = originalPath
-                                ? `/1hew/download_video_by_path?path=${encodeURIComponent(originalPath)}&t=${Date.now()}`
+                            const url = originalDownloadPath
+                                ? `/1hew/download_video_by_path?path=${encodeURIComponent(originalDownloadPath)}&t=${Date.now()}`
                                 : null;
-                            const suggested = originalPath
-                                ? basename(originalPath)
+                            const suggested = originalDownloadPath
+                                ? basename(originalDownloadPath)
                                 : `video_${node.id}_${Date.now()}.mp4`;
                             const fallbackSrc = nodeVideos.find((v) => v && v.src)?.src;
                             const a = document.createElement("a");
@@ -1942,227 +1796,3 @@ app.registerExtension({
         };
     }
 });
-
-function applyLoopedHoverAudioPreview(videoEl) {
-    if (!videoEl || videoEl.dataset.comfy1hewPreviewApplied === "1") {
-        return;
-    }
-    videoEl.dataset.comfy1hewPreviewApplied = "1";
-
-    installResumeHooks();
-    managedVideos.add(videoEl);
-
-    videoEl.autoplay = true;
-    videoEl.loop = true;
-    videoEl.muted = true;
-    videoEl.playsInline = true;
-    videoEl.controls = false;
-    videoEl.preload = "auto";
-
-    const safePlay = () => {
-        if (videoEl.dataset.comfy1hewUserPaused === "1") {
-            return;
-        }
-        const p = videoEl.play();
-        if (p && typeof p.catch === "function") {
-            p.catch(() => {});
-        }
-    };
-
-    safePlay();
-    videoEl.addEventListener("loadeddata", safePlay);
-    videoEl.addEventListener("canplay", safePlay);
-    videoEl.addEventListener("playing", () => managedVideos.add(videoEl));
-
-    videoEl.addEventListener("click", (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (videoEl.paused) {
-            videoEl.dataset.comfy1hewUserPaused = "0";
-            if (videoEl.dataset.comfy1hewForceMute !== "1") {
-                videoEl.muted = false;
-                videoEl.volume = 1.0;
-            }
-            safePlay();
-        } else {
-            videoEl.dataset.comfy1hewUserPaused = "1";
-            videoEl.pause();
-        }
-    });
-
-    videoEl.addEventListener("pointerenter", () => {
-        if (videoEl.dataset.comfy1hewUserPaused === "1") {
-            return;
-        }
-        if (videoEl.dataset.comfy1hewForceMute === "1") {
-            videoEl.muted = true;
-        } else {
-            videoEl.muted = false;
-            videoEl.volume = 1.0;
-        }
-        safePlay();
-    });
-
-    videoEl.addEventListener("pointerleave", () => {
-        videoEl.muted = true;
-    });
-}
-
-function installResumeHooks() {
-    if (resumeHooksInstalled) {
-        return;
-    }
-    resumeHooksInstalled = true;
-
-    const resumeAll = () => {
-        for (const videoEl of managedVideos) {
-            if (!videoEl) {
-                continue;
-            }
-            if (videoEl.dataset.comfy1hewUserPaused === "1") {
-                continue;
-            }
-            const p = videoEl.play();
-            if (p && typeof p.catch === "function") {
-                p.catch(() => {});
-            }
-        }
-    };
-
-    document.addEventListener("visibilitychange", () => {
-        if (document.hidden) {
-            return;
-        }
-        resumeAll();
-    });
-    window.addEventListener("focus", resumeAll);
-    window.addEventListener("pageshow", resumeAll);
-}
-
-function observeForVideos(rootEl) {
-    if (!rootEl || rootEl.dataset.comfy1hewVideoObserver === "1") {
-        return;
-    }
-    rootEl.dataset.comfy1hewVideoObserver = "1";
-
-    const observer = new MutationObserver((mutations) => {
-        for (const m of mutations) {
-            for (const node of m.addedNodes) {
-                if (!(node instanceof Element)) {
-                    continue;
-                }
-                const videos = [];
-                if (node.tagName === "VIDEO") {
-                    videos.push(node);
-                } else {
-                    videos.push(...node.querySelectorAll("video"));
-                }
-                for (const videoEl of videos) {
-                    attachDimensionDisplay(videoEl);
-                    applyLoopedHoverAudioPreview(videoEl);
-                }
-            }
-        }
-    });
-
-    observer.observe(rootEl, { childList: true, subtree: true });
-}
-
-function attachDimensionDisplay(videoEl) {
-    // 1. 获取或创建容器
-    // ComfyUI 的视频通常直接放在 widget.element 中，或者包裹在一个 div 中
-    // 我们需要确保视频被包裹在一个 Flex 容器中
-
-    let container = videoEl.parentElement;
-    if (!container) return;
-
-    const applyStyles = (wrapperEl, videoElement, displayEl) => {
-        Object.assign(wrapperEl.style, {
-            display: "flex",
-            flexDirection: "column",
-            justifyContent: "center",
-            alignItems: "center",
-            width: "100%",
-            height: "100%",
-            minHeight: "0",
-            overflow: "hidden",
-        });
-
-        Object.assign(videoElement.style, {
-            flex: "0 0 auto",
-            width: "100%",
-            height: "auto",
-            maxHeight: "calc(100% - 20px)",
-            objectFit: "contain",
-            minHeight: "0",
-            display: "block",
-        });
-
-        if (displayEl) {
-            Object.assign(displayEl.style, {
-                width: "100%",
-                height: "20px",
-                lineHeight: "20px",
-                textAlign: "center",
-                fontSize: "12px",
-                color: "#aaa",
-                fontFamily: "sans-serif",
-                flex: "0 0 20px",
-                background: "transparent",
-                whiteSpace: "nowrap",
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-            });
-        }
-    };
-
-    // 如果已经处理过，只需要更新尺寸
-    if (container.classList.contains("comfy-1hew-video-container")) {
-        const display = container.querySelector(".comfy-1hew-video-dimension");
-        applyStyles(container, videoEl, display);
-        if (display) {
-            updateDimensionText(videoEl, display);
-        }
-        return;
-    }
-
-    // 2. 重构 DOM 结构
-    // 创建一个新的 wrapper 来包裹 video，防止破坏原有的 parent 布局
-    const wrapper = document.createElement("div");
-    wrapper.className = "comfy-1hew-video-container";
-    applyStyles(wrapper, videoEl, null);
-
-    // 将 video 移动到 wrapper 中
-    // 注意：需要先插入 wrapper，再移动 video
-    container.insertBefore(wrapper, videoEl);
-    wrapper.appendChild(videoEl);
-
-    // 3. 调整 Video 样式
-    // 4. 创建底部信息条
-    const display = document.createElement("div");
-    display.className = "comfy-1hew-video-dimension";
-    applyStyles(wrapper, videoEl, display);
-
-    wrapper.appendChild(display);
-
-    // 5. 绑定事件更新尺寸
-    const updateDim = () => updateDimensionText(videoEl, display);
-
-    videoEl.addEventListener("loadedmetadata", updateDim);
-    videoEl.addEventListener("resize", updateDim); // 监听 resize
-
-    // 初始触发
-    if (videoEl.readyState >= 1) {
-        updateDim();
-    }
-}
-
-function updateDimensionText(videoEl, displayEl) {
-    if (videoEl.videoWidth && videoEl.videoHeight) {
-        displayEl.textContent = `${videoEl.videoWidth} x ${videoEl.videoHeight}`;
-        displayEl.style.display = "block";
-    } else {
-        displayEl.textContent = "";
-        // displayEl.style.display = "none"; // 保持占位，避免抖动
-    }
-}

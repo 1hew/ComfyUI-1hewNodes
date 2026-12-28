@@ -8,7 +8,7 @@
 | -------- | -------- | -------- | ------ | -------- | ---- |
 | `clip` | - | CLIP | - | - | Qwen Image Edit 兼容的 CLIP，用于 tokenize 与 encode。 |
 | `vae` | 可选 | VAE | - | - | 连接后为每张输入图生成 `reference_latents`。 |
-| `image_1` | 可选 | IMAGE | - | - | 第一张输入图像；前端支持动态扩展 `image_2..image_10`。 |
+| `image_1` | 可选 | IMAGE/LIST | - | - | 第一张输入图像或图像列表；前端支持动态扩展 `image_2..image_10`。 |
 | `prompt` | - | STRING(多行) | `""` | - | 用户文本指令，将追加在图像占位符之后。 |
 | `reference_skip_prep` | - | COMBO | `first` | `none` / `first` / `all` | 参考潜变量策略：在满足 8 对齐时保留原始尺寸 VAE 编码的范围。 |
 | `reference_sq_area` | - | INT | 1024 | 64-8192 | 参考潜变量归一目标面积的边长参数，目标面积为 `reference_sq_area²`。 |
@@ -26,6 +26,7 @@
 - 视觉尺寸策略：提供 `crop`、`pad`、`stretch`、`area`，用于稳定控制视觉编码输入形态。
 - 参考潜变量：为每张输入图生成 VAE 潜变量，并作为 `reference_latents` 注入 conditioning。
 - 8 对齐保留：依据 `reference_skip_prep` 在满足宽高 8 对齐时采用原图尺寸 VAE 编码。
+- 整包列表：节点声明为列表输入并接收全部动态 `image_*` 端口；列表项（如 `Load Zip` 的 `image`）按端口顺序递归展平后依次生成 Picture 占位符与参考潜变量；空列表视为无图。`clip`/`vae` 连接与文本/控件值会自动解包，不会把列表包装当成输入值。
 
 ## `vision_embed` 模式说明
 

@@ -1,8 +1,10 @@
-"""Multi Video Stitch：把多段视频按统一尺寸首尾拼接为一段视频。
+"""Multi Video Stitch：把多段视频按统一尺寸首尾拼接。
 
-行为对齐 "Multi Image Batch" 的 fit / pad_color 语义，并新增
-"get_video_size" 参考视频尺寸输入（类似 "Image Resize Universal" 的
-"get_image_size"），因此不同分辨率、不同帧率的视频可以直接拼接。
+每个动态 video_X 端口既可接单个视频，也可接 VIDEO 列表（如 Load Zip 的
+video 输出）：各端口按批次索引对齐，单个视频自动广播到整个批次，输出
+VIDEO LIST 的第 i 项是各端口第 i 个视频按端口顺序拼接的结果，行为对齐
+Multi Image Stitch 的批广播语义；同时保留 fit / pad_color 与
+get_video_size 参考尺寸输入（get_video_size 也支持列表广播）。
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from ...utils._image_ops import (
     pad_to_rgb,
     parse_pad_color,
 )
+from ...utils._list_inputs import first_input
 
 
 class MultiVideoStitch(io.ComfyNode):
@@ -35,6 +38,12 @@ class MultiVideoStitch(io.ComfyNode):
             node_id="1hew_MultiVideoStitch",
             display_name="Multi Video Stitch",
             category="1hewNodes/multi",
+            # 每个 video_x 端口可接单个视频或 VIDEO 列表：整包接收后按批次
+            # 逐项拼接并输出 VIDEO LIST；空列表不会再经 ComfyUI 逐项映射取
+            # v[-1] 抛 IndexError。accept_all_inputs 让未声明的动态端口
+            # video_2..video_N 也完整传入 **kwargs。
+            is_input_list=True,
+            accept_all_inputs=True,
             inputs=[
                 io.String.Input(
                     "fps",
@@ -55,35 +64,99 @@ class MultiVideoStitch(io.ComfyNode):
                 io.Video.Input(
                     "video_1",
                     optional=True,
-                    tooltip="第一段视频；后续片段通过动态端口 video_2、video_3… 接入。",
+                    tooltip="第一段视频或 VIDEO 列表；后续片段通过动态端口 video_2、video_3… 接入。",
                 ),
                 io.Video.Input(
                     "get_video_size",
                     optional=True,
-                    tooltip="可选的尺寸参考视频；连接后以它的宽高作为拼接目标尺寸，未连接时以第一段视频为准。",
+                    tooltip="可选的尺寸参考视频（或列表）；连接后以它的宽高作为拼接目标尺寸，未连接时以第一段视频为准。",
                 ),
             ],
-            outputs=[io.Video.Output(display_name="video")],
+            outputs=[io.Video.Output(display_name="video", is_output_list=True)],
         )
 
     @classmethod
     async def execute(cls, fps, fit, pad_color, **kwargs) -> io.NodeOutput:
-        videos = cls._collect_ordered_videos(kwargs)
-        if not videos:
-            return io.NodeOutput(None)
+        fps_value = first_input(fps, "video_1")
+        fit_value = first_input(fit, "pad")
+        pad_color_value = first_input(pad_color, "1.0")
 
+        ports: list[tuple[int, list[Any]]] = []
+        for index, value in cls._collect_ordered_videos(kwargs):
+            items = cls._normalize_video_items(value)
+            if items:
+                ports.append((index, items))
+        if not ports:
+            return io.NodeOutput([])
+
+        batch_size = max(len(items) for _, items in ports)
+        batches = [
+            (index, cls._broadcast_items(items, batch_size))
+            for index, items in ports
+        ]
+        size_refs = cls._normalize_video_items(kwargs.get("get_video_size"))
+        if size_refs:
+            size_refs = cls._broadcast_items(size_refs, batch_size)
+
+        decode_cache: dict[int, Optional[dict[str, Any]]] = {}
+        remaining_uses: dict[int, int] = {}
+        for _, items in batches:
+            for video in items:
+                key = id(video)
+                remaining_uses[key] = remaining_uses.get(key, 0) + 1
+        results: list[Any] = []
+        for batch_index in range(batch_size):
+            videos = [
+                (index, items[batch_index]) for index, items in batches
+            ]
+            size_ref = size_refs[batch_index] if size_refs else None
+            video = cls._stitch_videos(
+                videos,
+                size_ref,
+                fps_value,
+                fit_value,
+                pad_color_value,
+                decode_cache,
+                remaining_uses,
+            )
+            if video is not None:
+                results.append(video)
+        return io.NodeOutput(results)
+
+    @classmethod
+    def _stitch_videos(
+        cls,
+        videos: list[tuple[int, Any]],
+        size_ref: Any,
+        fps: Any,
+        fit: str,
+        pad_color: str,
+        decode_cache: Optional[dict[int, Optional[dict[str, Any]]]] = None,
+        remaining_uses: Optional[dict[int, int]] = None,
+    ) -> Any:
+        if decode_cache is None:
+            decode_cache = {}
         decoded: list[dict[str, Any]] = []
         for index, video in videos:
-            item = cls._decode_video(video)
+            key = id(video)
+            if key in decode_cache:
+                item = decode_cache[key]
+            else:
+                item = cls._decode_video(video)
+                decode_cache[key] = item
+            if remaining_uses is not None:
+                left = remaining_uses.get(key, 1) - 1
+                if left <= 0:
+                    decode_cache.pop(key, None)
+                    remaining_uses.pop(key, None)
+                else:
+                    remaining_uses[key] = left
             if item is not None:
-                item["index"] = index
-                decoded.append(item)
+                decoded.append({"index": index, **item})
         if not decoded:
-            return io.NodeOutput(None)
+            return None
 
-        target_h, target_w = cls._resolve_target_size(
-            kwargs.get("get_video_size"), decoded
-        )
+        target_h, target_w = cls._resolve_target_size(size_ref, decoded)
         target_fps = cls._resolve_target_fps(fps, decoded)
         pad_rgb = parse_pad_color(pad_color)
         target_channels = (
@@ -111,8 +184,7 @@ class MultiVideoStitch(io.ComfyNode):
         combined = torch.clamp(combined, 0.0, 1.0).to(torch.float32)
         audio = cls._concat_audio(segment_audios, segment_durations)
 
-        video = cls._encode_video(combined, audio, target_fps)
-        return io.NodeOutput(video)
+        return cls._encode_video(combined, audio, target_fps)
 
     # ------------------------------------------------------------------
     # 输入采集与解码
@@ -132,6 +204,29 @@ class MultiVideoStitch(io.ComfyNode):
             ordered.append((int(suffix), value))
         ordered.sort(key=lambda item: item[0])
         return ordered
+
+    @classmethod
+    def _normalize_video_items(cls, value: Any) -> list[Any]:
+        """Flatten one port value into a video list, dropping empty entries."""
+        if value is None:
+            return []
+        if isinstance(value, (list, tuple)):
+            items: list[Any] = []
+            for item in value:
+                items.extend(cls._normalize_video_items(item))
+            return items
+        return [value]
+
+    @staticmethod
+    def _broadcast_items(items: list[Any], batch_size: int) -> list[Any]:
+        if batch_size <= 0 or not items:
+            return []
+        if len(items) == 1:
+            return [items[0]] * batch_size
+        if len(items) == batch_size:
+            return list(items)
+        reps = (batch_size + len(items) - 1) // len(items)
+        return (list(items) * reps)[:batch_size]
 
     @classmethod
     def _decode_video(cls, video: Any) -> Optional[dict[str, Any]]:
