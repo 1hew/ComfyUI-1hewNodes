@@ -185,6 +185,97 @@ def choose_smart_background(frame: torch.Tensor) -> torch.Tensor:
     )
 
 
+DYNAMIC_BACKGROUND_MODES = {
+    "edge": "edge",
+    "e": "edge",
+    "average": "average",
+    "avg": "average",
+    "a": "average",
+    "extend": "extend",
+    "ex": "extend",
+    "mirror": "mirror",
+    "mr": "mirror",
+}
+
+
+def resolve_background_mode(color_str) -> str | None:
+    """Map dynamic background keywords (e/a/ex/mr...) to a mode, else None."""
+    if color_str is None:
+        return None
+    return DYNAMIC_BACKGROUND_MODES.get(str(color_str).strip().lower())
+
+
+def _frame_rgb_alpha(frame: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+    channels = int(frame.shape[2])
+    if channels >= 4:
+        return frame[:, :, :3], frame[:, :, 3]
+    if channels == 2:
+        return frame[:, :, :1].repeat(1, 1, 3), frame[:, :, 1]
+    rgb = frame[:, :, :1].repeat(1, 1, 3) if channels == 1 else frame[:, :, :3]
+    return rgb, torch.ones(frame.shape[:2], dtype=torch.float32, device=frame.device)
+
+
+def _reflect_indices(indices: np.ndarray, lo: int, hi: int) -> np.ndarray:
+    if hi <= lo:
+        return np.full_like(indices, lo)
+    span = hi - lo
+    period = 2 * span
+    rel = (indices - lo) % period
+    return lo + np.where(rel <= span, rel, period - rel)
+
+
+def choose_dynamic_background(frame: torch.Tensor, mode: str) -> torch.Tensor:
+    """Resolve e/a/ex/mr backgrounds from one frame as [1,1,3] or [H,W,3]."""
+    current = frame.detach().to(torch.float32).clamp(0.0, 1.0)
+    if current.ndim != 3:
+        raise ValueError("image frame must be [H,W,C]")
+    rgb, alpha = _frame_rgb_alpha(current)
+    rgb_np = rgb.detach().cpu().numpy()
+    alpha_np = alpha.detach().cpu().numpy()
+    white = np.ones((1, 1, 3), dtype=np.float32)
+    mask = alpha_np > 0.5
+
+    if mode == "average":
+        weight = float(alpha_np.sum())
+        if weight > 0.0:
+            color = (rgb_np * alpha_np[..., None]).sum(axis=(0, 1)) / weight
+            background = color.reshape(1, 1, 3)
+        else:
+            background = white
+    elif not mask.any():
+        background = white
+    elif mode == "edge":
+        eroded = ndimage.binary_erosion(
+            mask, structure=ndimage.generate_binary_structure(2, 2), border_value=0
+        )
+        edge = mask & ~eroded
+        if not edge.any():
+            edge = mask
+        background = rgb_np[edge].mean(axis=0).reshape(1, 1, 3)
+    elif mode == "extend":
+        if mask.all():
+            background = rgb_np
+        else:
+            _, indices = ndimage.distance_transform_edt(~mask, return_indices=True)
+            background = rgb_np[indices[0], indices[1]]
+    elif mode == "mirror":
+        rows = np.flatnonzero(mask.any(axis=1))
+        cols = np.flatnonzero(mask.any(axis=0))
+        ry = _reflect_indices(np.arange(rgb_np.shape[0]), int(rows[0]), int(rows[-1]))
+        rx = _reflect_indices(np.arange(rgb_np.shape[1]), int(cols[0]), int(cols[-1]))
+        background = rgb_np[np.ix_(ry, rx)]
+        mapped_mask = mask[np.ix_(ry, rx)]
+        if not mapped_mask.all():
+            _, indices = ndimage.distance_transform_edt(~mask, return_indices=True)
+            nearest = rgb_np[indices[0], indices[1]]
+            background = np.where(mapped_mask[..., None], background, nearest)
+    else:
+        background = white
+
+    background = np.clip(background, 0.0, 1.0).astype(np.float32)
+    return torch.from_numpy(background).to(device=current.device)
+
+
 def parse_color(color_str: str) -> tuple[float, float, float]:
     if color_str is None:
         return (1.0, 1.0, 1.0)

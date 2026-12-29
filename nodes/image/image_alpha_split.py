@@ -3,7 +3,12 @@ from __future__ import annotations
 import torch
 from comfy_api.latest import io
 
-from ...utils._alpha_ops import choose_smart_background, parse_color
+from ...utils._alpha_ops import (
+    choose_dynamic_background,
+    choose_smart_background,
+    parse_color,
+    resolve_background_mode,
+)
 
 
 class ImageAlphaSplit(io.ComfyNode):
@@ -29,11 +34,17 @@ class ImageAlphaSplit(io.ComfyNode):
         if int(images.shape[0]) <= 0:
             return io.NodeOutput(None, None)
 
-        smart_background = str(background_color).strip().lower() == "sm"
-        bg_rgb = None if smart_background else torch.tensor(parse_color(background_color), dtype=torch.float32, device=images.device).view(1, 1, 3)
+        color_text = "" if background_color is None else str(background_color).strip().lower()
+        mode = "sm" if color_text == "sm" else resolve_background_mode(color_text)
+        bg_rgb = None if mode is not None else torch.tensor(parse_color(background_color), dtype=torch.float32, device=images.device).view(1, 1, 3)
         output_images, output_masks = [], []
         for frame in images:
-            frame_bg_rgb = choose_smart_background(frame) if smart_background else bg_rgb
+            if mode == "sm":
+                frame_bg_rgb = choose_smart_background(frame)
+            elif mode is not None:
+                frame_bg_rgb = choose_dynamic_background(frame, mode)
+            else:
+                frame_bg_rgb = bg_rgb
             flat_image, alpha_mask = cls._split_single(frame, frame_bg_rgb)
             output_images.append(flat_image)
             output_masks.append(alpha_mask)
